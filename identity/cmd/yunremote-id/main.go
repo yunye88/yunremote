@@ -1,10 +1,12 @@
 // 命令行工具：查看/校验本机识别码，验证身份文件与机器绑定是否正常。
 //
 //	go run ./cmd/yunremote-id show
+//	go run ./cmd/yunremote-id show --wait     给快捷方式用：输出后等回车再关窗
 //	go run ./cmd/yunremote-id verify 123 456 789-0
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
@@ -13,26 +15,58 @@ import (
 	"yunremote/identity"
 )
 
+// waitFlag 从参数里摘掉 --wait，剩下去掉该标志的参数列表。
+func waitFlag(args []string) ([]string, bool) {
+	out := make([]string, 0, len(args))
+	wait := false
+	for _, a := range args {
+		if a == "--wait" || a == "-wait" {
+			wait = true
+			continue
+		}
+		out = append(out, a)
+	}
+	return out, wait
+}
+
+// waitEnter 在独立控制台窗口里等一次回车，避免窗口一闪而过。
+func waitEnter() {
+	fmt.Print("\n按回车键关闭窗口……")
+	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+}
+
+// pauseOnExit 由 --wait 打开：出错退出时也留住窗口，否则用户看不到原因。
+var pauseOnExit bool
+
 func main() {
-	if len(os.Args) < 2 {
+	setupConsole()
+	args, wait := waitFlag(os.Args[1:])
+	pauseOnExit = wait
+	if len(args) < 1 {
 		usage()
 	}
-	switch os.Args[1] {
+	switch args[0] {
 	case "show", "id":
 		show(false)
 	case "json":
 		show(true)
 	case "verify":
-		if len(os.Args) < 3 {
+		if len(args) < 2 {
 			fmt.Println("用法: yunremote-id verify <识别码>")
 			os.Exit(2)
 		}
-		code := strings.Join(os.Args[2:], " ")
+		code := strings.Join(args[1:], " ")
 		if identity.ValidCode(code) {
 			fmt.Printf("✓ 识别码格式有效: %s\n", identity.FormatCode(code))
+			if wait {
+				waitEnter()
+			}
 			return
 		}
 		fmt.Printf("✗ 识别码无效（位数不对或校验位错误）: %s\n", code)
+		if wait {
+			waitEnter()
+		}
 		os.Exit(1)
 	case "reset":
 		reset()
@@ -44,6 +78,9 @@ func main() {
 		fmt.Println(p)
 	default:
 		usage()
+	}
+	if wait {
+		waitEnter()
 	}
 }
 
@@ -113,11 +150,20 @@ func usage() {
   yunremote-id verify X  校验一个识别码的校验位
   yunremote-id reset     备份旧身份文件并重新生成（换硬件后用）
   yunremote-id path      打印身份文件位置
+
+附加参数:
+  --wait                 输出结束后等回车再退出（桌面快捷方式用）
 `)
+	if pauseOnExit {
+		waitEnter()
+	}
 	os.Exit(2)
 }
 
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "错误:", err)
+	if pauseOnExit {
+		waitEnter()
+	}
 	os.Exit(1)
 }
