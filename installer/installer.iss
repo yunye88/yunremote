@@ -1,8 +1,12 @@
-; 雲远程 Windows 安装包脚本（Inno Setup 6）
-; 编译: python tools/build_installer.py   或   ISCC.exe /DMyAppVersion=0.3.0 installer\installer.iss
+; 雲远程 Windows 安装包脚本（Inno Setup 6，全中文）
+; 编译: python tools/build_installer.py   或   ISCC.exe /DMyAppVersion=0.3.1 installer\installer.iss
+;
+; 中文语言包：官方安装包不自带 ChineseSimplified.isl，本仓库自带 installer\ChineseSimplified.isl
+; （取自 jrsoftware/issrc 的 Files/Languages/ChineseSimplified.isl，sha d0d44258f51aa3127fc0d1167a7c8be328a9bdcf）。
+; 不要改成 compiler:Languages\ChineseSimplified.isl，那台机器上通常没有这个文件。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.3.0"
+  #define MyAppVersion "0.3.1"
 #endif
 
 #define MyAppName "雲远程"
@@ -32,72 +36,46 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-LicenseFile=..\LICENCE
+; 许可页由 tools/build_installer.py 生成（中文说明 + AGPL 原文，UTF-8 BOM）
+LicenseFile=LICENSE-page.txt
 MinVersion=10.0
 
 [Languages]
-; 官方包不带简体中文 .isl，这里用英文基础表 + 下面 [Messages] 全量覆盖成中文
-Name: "zhcn"; MessagesFile: "compiler:Default.isl"
-
-[Messages]
-SetupAppTitle=安装
-SetupWindowTitle=安装 - %1
-UninstallAppFullTitle=%1 卸载
-ButtonBack=< 上一步(&B)
-ButtonNext=下一步(&N) >
-ButtonInstall=安装(&I)
-ButtonCancel=取消
-ButtonFinish=完成(&F)
-ButtonBrowse=浏览(&B)...
-ClickNext=点击「下一步」继续，或「取消」退出安装。
-WelcomeLabel1=欢迎使用 [name] 安装向导
-WelcomeLabel2=这将把 [name/ver] 安装到你的电脑。%n%n继续前建议关闭其它正在运行的程序。
-WizardSelectDir=选择安装位置
-SelectDirLabel3=安装程序将把 [name] 安装到以下文件夹。
-SelectDirBrowseLabel=点击「下一步」继续；如需更换目录，点击「浏览」。
-WizardSelectTasks=选择附加任务
-SelectTasksLabel2=选择安装 [name] 时要执行的附加任务，然后点击「下一步」。
-WizardReady=准备安装
-ReadyLabel1=安装程序已准备好，将在你的电脑上安装 [name]。
-ReadyLabel2a=点击「安装」开始；如需修改设置，点击「上一步」。
-ReadyLabel2b=点击「安装」开始。
-PreparingDesc=正在准备安装 [name]……
-WizardInstalling=正在安装
-InstallingLabel=正在把 [name] 安装到你的电脑，请稍候。
-FinishedHeadingLabel=完成 [name] 安装
-FinishedLabelNoIcons=[name] 已安装完成。
-FinishedLabel=[name] 已安装完成，可从开始菜单的快捷方式启动。
-ConfirmUninstall=确定要完全卸载 %1 及其所有组件吗？设备身份文件会保留。
-UninstalledAll=%1 已成功卸载。
+Name: "zhcn"; MessagesFile: "ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："; Flags: checkedonce
+
+[Dirs]
+; 面板配置与数据落在这里，放程序目录下便于整目录搬走
+Name: "{app}\server"
 
 [Files]
 Source: "..\dist\yunremote-id.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-hub.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "launchers\*.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "..\LICENCE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\04-身份模块.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\雲远程 身份工具"; Filename: "{app}\雲远程-身份.cmd"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"
-Name: "{group}\雲远程 服务端面板"; Filename: "{app}\雲远程-服务端.cmd"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"
+; 直接指向 exe，不再套 cmd：批处理在中文 Windows 上极易被代码页搞乱，而且控制台标题是英文
+Name: "{group}\雲远程 身份工具"; Filename: "{app}\yunremote-id.exe"; Parameters: "show --wait"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "查看本机识别码与公钥"
+Name: "{group}\雲远程 服务端面板"; Filename: "{app}\yunremote-hub.exe"; Parameters: "--open"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}\server"; Comment: "启动本机管理面板并打开浏览器"
 Name: "{group}\身份模块说明"; Filename: "{app}\docs\04-身份模块.md"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\雲远程 身份工具"; Filename: "{app}\雲远程-身份.cmd"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\雲远程 身份工具"; Filename: "{app}\yunremote-id.exe"; Parameters: "show --wait"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "查看本机识别码与公钥"; Tasks: desktopicon
+Name: "{autodesktop}\雲远程 服务端面板"; Filename: "{app}\yunremote-hub.exe"; Parameters: "--open"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}\server"; Comment: "启动本机管理面板并打开浏览器"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\雲远程-身份.cmd"; Description: "立即查看本机识别码"; Flags: postinstall nowait shellexec
+Filename: "{app}\yunremote-id.exe"; Parameters: "show --wait"; Description: "立即查看本机识别码"; Flags: postinstall nowait
 
 [UninstallDelete]
 ; 故意不删 %LOCALAPPDATA%\YunRemote\identity.dat
 ; 身份文件是用户的设备凭据，卸载不等于放弃绑定关系
 
 [Code]
-// 卸载前提示：身份文件会保留
+// 卸载后提示：身份文件会保留
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then

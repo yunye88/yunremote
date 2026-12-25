@@ -49,12 +49,61 @@ def read_version() -> str:
     return v
 
 
+# 安装向导里的许可页：中文说明在前，AGPL 英文原文在后。
+# Inno 读含中文的 txt 需要 UTF-8 BOM，否则向导里会显示成乱码。
+LICENSE_PAGE_HEAD = """雲远程（yunremote）许可说明
+================================================================
+
+本软件以 GNU Affero 通用公共许可证第 3 版（AGPL-3.0）发布。
+下面先用中文说明你必须知道的事，后半部分是 AGPL-3.0 英文原文（具有法律效力的文本）。
+
+一、你可以做什么
+  1. 自由使用、复制、修改本软件，包括用于商业环境。
+  2. 自由分发你取得的副本或你修改后的版本。
+
+二、你必须做什么
+  1. 分发时保留本许可证、版权声明，并注明你改动了哪些文件、改动日期。
+  2. 你分发的版本整体仍然按 AGPL-3.0 授权，不能改成闭源许可。
+  3. 通过网络向他人提供本软件的功能（本软件属于网络服务型软件），
+     必须同时向使用者提供对应的完整源代码。
+  4. 修改后的版本继续保留原作者署名，不得使用上游项目的商标冒充自己。
+
+三、我们不保证什么
+  本软件按「现状」提供，不附带任何明示或默示担保。远程控制与内网穿透涉及
+  网络与设备安全，请自行评估风险，生产环境请做好备份与访问控制。
+
+四、来源说明
+  本项目的网络传输思路参考 RustDesk（AGPL-3.0，https://github.com/rustdesk/rustdesk）
+  的公开实现，具体上游提交与子模块版本记录在仓库 NOTICE 文件中。
+  本项目与 RustDesk 官方无隶属关系，也不代表 RustDesk 项目。
+
+项目地址：https://github.com/yunye88/yunremote
+
+
+================================================================
+以下为 GNU Affero 通用公共许可证第 3 版英文原文
+================================================================
+
+"""
+
+
+def write_license_page() -> Path:
+    """生成安装向导用的中文许可页（中文说明 + AGPL 原文），UTF-8 BOM。"""
+    original = (ROOT / "LICENCE").read_text(encoding="utf-8", errors="replace")
+    out = ROOT / "installer" / "LICENSE-page.txt"
+    text = LICENSE_PAGE_HEAD + original
+    out.write_text(text, encoding="utf-8-sig", newline="\r\n")
+    print(f"许可页   {out}  ({out.stat().st_size / 1024:.1f} KB)")
+    return out
+
+
 def main() -> int:
     version = sys.argv[1] if len(sys.argv) > 1 else read_version()
     for name in ("yunremote-id.exe", "yunremote-hub.exe"):
         if not (ROOT / "dist" / name).exists():
             sys.exit(f"缺少 dist/{name}，先跑 python tools/build.py windows")
 
+    write_license_page()
     iscc = find_iscc()
     print(f"ISCC     {iscc}")
     print(f"版本     {version}")

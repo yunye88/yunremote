@@ -10,9 +10,12 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -44,8 +47,9 @@ type Status struct {
 
 var (
 	startedAt = time.Now()
-	version   = "0.2.0"
+	version   = "0.3.1"
 	cfgPath   = flag.String("config", "config.json", "配置文件路径")
+	openAfter = flag.Bool("open", false, "启动后自动打开浏览器面板")
 	cfg       Config
 	store     *Store
 	wg        WGKeys
@@ -130,6 +134,7 @@ func guard(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func main() {
+	setupConsole()
 	flag.Parse()
 	cfg = loadConfig(*cfgPath)
 	if cfg.PublicKey == "" {
@@ -285,8 +290,44 @@ func serve(mux *http.ServeMux) {
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	log.Printf("雲远程管理面板已启动: http://%s（版本 %s）", cfg.Listen, version)
-	if err := srv.ListenAndServe(); err != nil {
-		log.Fatal(err)
+	url := panelURL(cfg.Listen)
+	log.Printf("雲远程管理面板已启动：%s（版本 %s）", url, version)
+	log.Printf("关闭本窗口即停止服务。")
+	if *openAfter {
+		go func() {
+			time.Sleep(400 * time.Millisecond)
+			if err := openBrowser(url); err != nil {
+				log.Printf("没能自动打开浏览器，请手动访问 %s：%v", url, err)
+			}
+		}()
 	}
+	if err := srv.ListenAndServe(); err != nil {
+		log.Fatalf("面板启动失败：%v", err)
+	}
+}
+
+// panelURL 把监听地址变成可点的本机地址，例如 ":8088" → "http://127.0.0.1:8088/"。
+func panelURL(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "http://" + listen
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/"
+}
+
+// openBrowser 用系统默认浏览器打开面板（Windows 走 rundll32，Linux 走 xdg-open）。
+func openBrowser(url string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	return cmd.Start()
 }

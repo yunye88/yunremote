@@ -69,3 +69,4 @@ dist/
 *.aab
 hub/config.json
 hub/data/
+installer/LICENSE-page.txt
