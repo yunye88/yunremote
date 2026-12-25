@@ -1,0 +1,21 @@
+[Unit]
+Description=雲远程 节点（被控端 / 内网出口，无界面）
+Documentation=https://github.com/yunye88/yunremote
+After=network-online.target yunremote-hub.service
+Wants=network-online.target
+ConditionPathExists=/opt/yunremote/bin/yunremote-node
+
+[Service]
+Type=simple
+User=yun
+Environment=HOME=/home/yun
+Environment=XDG_CONFIG_HOME=/home/yun/.config
+ExecStart=/opt/yunremote/bin/yunremote-node serve
+Restart=always
+RestartSec=3
+# 静默运行：日志进 journal，平时不看也没关系
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

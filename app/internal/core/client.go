@@ -1,0 +1,151 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"sync"
+	"time"
+
+	"yunremote/channel"
+	"yunremote/gateway"
+	"yunremote/identity"
+)
+
+// Device 本机身份（识别码 + 公钥）。
+type Device struct {
+	Code      string
+	PublicKey string
+	Alias     string
+}
+
+// LoadDevice 读取或首次生成设备身份。识别码来自机器码，换网络/换 IP 都不变。
+func LoadDevice() (Device, error) {
+	fp, err := identity.Collect()
+	if err != nil {
+		return Device{}, fmt.Errorf("采集机器码失败: %w", err)
+	}
+	path, err := identity.DefaultPath()
+	if err != nil {
+		return Device{}, err
+	}
+	id, _, err := identity.LoadOrCreate(fp, path)
+	if err != nil {
+		return Device{}, err
+	}
+	return Device{Code: id.Code, PublicKey: id.PublicKey, Alias: id.Alias}, nil
+}
+
+// Client 主控端：按需建立通道，断了自动重连。
+// 代理和端口转发都从这里拿连接，所以整台机器只需要维护一条通道。
+type Client struct {
+	opt channel.Options
+
+	mu   sync.Mutex
+	tun  *channel.Tunnel
+	kind string
+}
+
+// NewClient 用配置造一个客户端。
+func NewClient(hub, token, code string, log func(string, ...any)) *Client {
+	return &Client{opt: channel.Options{Hub: hub, Token: token, Code: code, Log: log}}
+}
+
+// Tunnel 拿当前通道；没有就新连一条。
+func (c *Client) Tunnel(ctx context.Context) (*channel.Tunnel, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.tun != nil {
+		return c.tun, nil
+	}
+	t, err := channel.Dial(ctx, c.opt)
+	if err != nil {
+		return nil, err
+	}
+	c.tun = t
+	c.kind = t.Kind()
+	return t, nil
+}
+
+// Kind 当前通道类型（还没连上是空）。
+func (c *Client) Kind() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.kind
+}
+
+// Drop 主动断开，下次用时重连。
+func (c *Client) Drop() {
+	c.mu.Lock()
+	t := c.tun
+	c.tun = nil
+	c.kind = ""
+	c.mu.Unlock()
+	if t != nil {
+		_ = t.Close()
+	}
+}
+
+// Dial 连到对方内网的 target（"host:port"）。通道断了会自动重连一次。
+func (c *Client) Dial(ctx context.Context, target string) (net.Conn, error) {
+	t, err := c.Tunnel(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := gateway.DialVia(ctx, t, target)
+	if err == nil {
+		return conn, nil
+	}
+	// 可能是通道已经失效：丢掉重连，再试一次
+	c.Drop()
+	t, err2 := c.Tunnel(ctx)
+	if err2 != nil {
+		return nil, err
+	}
+	return gateway.DialVia(ctx, t, target)
+}
+
+// Server 被控端：等人连进来，替对方在内网里连服务。
+type Server struct {
+	cfg  Config
+	code string
+	log  func(string, ...any)
+}
+
+// NewServer 造一个被控端。
+func NewServer(cfg Config, code string, log func(string, ...any)) *Server {
+	if log == nil {
+		log = func(string, ...any) {}
+	}
+	return &Server{cfg: cfg, code: code, log: log}
+}
+
+// Run 常驻。每个进来的通道都开一个网关服务，直到 ctx 取消。
+func (s *Server) Run(ctx context.Context) error {
+	opt := channel.Options{
+		Hub:     s.cfg.Hub,
+		Token:   s.cfg.Token,
+		Code:    s.code,
+		UDPAddr: s.cfg.UDPAddr,
+		Log:     s.log,
+	}
+	srv, err := channel.NewServer(opt)
+	if err != nil {
+		return err
+	}
+	s.log("被控端已启动：识别码 %s，UDP 端口 %d", s.code, srv.Port())
+	return srv.Run(ctx, func(t *channel.Tunnel) {
+		gateway.Serve(ctx, t, gateway.Policy{Allow: s.cfg.Allow}, s.log)
+	})
+}
+
+// Probe 测一次线路质量（不建长连接）：返回通道类型与耗时。
+func Probe(ctx context.Context, hub, token, code string) (kind string, elapsed time.Duration, err error) {
+	start := time.Now()
+	t, err := channel.Dial(ctx, channel.Options{Hub: hub, Token: token, Code: code})
+	if err != nil {
+		return "", time.Since(start), err
+	}
+	defer t.Close()
+	return t.Kind(), time.Since(start), nil
+}
