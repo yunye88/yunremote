@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ type App struct {
 	socksOn     bool
 	client      *core.Client
 	lastKind    string
+	localHub    *localHub
 }
 
 func NewApp() *App {
@@ -43,7 +45,7 @@ func NewApp() *App {
 	if derr != nil {
 		fmt.Println("身份初始化失败：", derr)
 	}
-	a := &App{cfg: cfg, dev: dev}
+	a := &App{cfg: cfg, dev: dev, localHub: newLocalHub()}
 	a.client = core.NewClient(cfg.Hub, cfg.Token, cfg.DialCode(dev.Code), a.logf)
 	return a
 }
@@ -260,6 +262,18 @@ func (a *App) Routes() http.Handler {
 		writeJSON(w, 200, map[string]string{"result": "ok"})
 	})
 
+	// 外壳（托盘 → 退出程序）会打这个接口，把后台服务一起收掉，不留幽灵进程
+	mux.HandleFunc("POST /api/quit", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"ok": true})
+		a.logf("收到退出请求，正在关闭")
+		a.localHub.stop()
+		closeWindow()
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			os.Exit(0)
+		}()
+	})
+
 	mux.HandleFunc("GET /api/logs", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		logs := append([]string(nil), a.logs...)
@@ -279,10 +293,16 @@ func (a *App) Routes() http.Handler {
 		_, _ = io.Copy(w, raw)
 	})
 
-	mux.Handle("/", http.FileServer(http.FS(ui.FS)))
+	// 界面是本机一次性页面，别让 WebView2 把旧版 HTML 缓存下来（升级后看到老界面就是它干的）
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store, must-revalidate")
+		w.Header().Set("Pragma", "no-cache")
+		http.FileServer(http.FS(ui.FS)).ServeHTTP(w, r)
+	}))
 
 	a.registerRD(mux)
 	a.registerCam(mux)
+	a.registerLocalHub(mux)
 	return a.gateLAN(mux)
 }
 

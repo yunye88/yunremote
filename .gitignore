@@ -70,3 +70,7 @@ dist/
 hub/config.json
 hub/data/
 installer/LICENSE-page.txt
+
+# WebView2 SDK 解包目录（本地编译用，不进仓库）
+build/webview2/
+

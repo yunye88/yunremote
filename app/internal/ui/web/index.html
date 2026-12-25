@@ -301,6 +301,7 @@
       <div class="group">网络</div>
       <button data-tab="lan"><span class="ico">⌂</span>内网</button>
       <div class="group">系统</div>
+      <button data-tab="server"><span class="ico">⇄</span>服务端</button>
       <button data-tab="diag"><span class="ico">✚</span>体检</button>
       <button data-tab="settings"><span class="ico">⚙</span>设置</button>
     </nav>
@@ -465,6 +466,26 @@
       </div>
     </section>
 
+    <!-- ========== 服务端 ========== -->
+    <section data-view="server" class="stack hide">
+      <div class="card">
+        <h2>本机服务端 <span class="hint">不开也能用，需要时才开</span></h2>
+        <p class="hint" style="margin-top:0">
+          把这块开起来，这台电脑自己就是会合服务器：同一台飞牛之外，多一个落脚点，内网里的设备可以直接连过来。
+          原来那个「服务端面板」程序已经收进这里，不用再单独开窗口。
+        </p>
+        <div class="row" style="margin-top:14px">
+          <button class="btn" id="btnHubStart">启动服务端</button>
+          <button class="ghost" id="btnHubStop">停止</button>
+          <span class="pill" id="hubLocalPill"><i class="d"></i>未运行</span>
+        </div>
+        <div id="hubLocalMsg" class="hint" style="margin-top:10px"></div>
+      </div>
+      <div class="card" id="hubFrameCard" style="padding:0;overflow:hidden">
+        <iframe id="hubFrame" src="about:blank" style="width:100%;height:620px;border:0;border-radius:14px;background:transparent"></iframe>
+      </div>
+    </section>
+
     <!-- ========== 设置 ========== -->
     <section data-view="settings" class="stack hide">
       <div class="card">
@@ -608,6 +629,7 @@
     remote:['远控','接管另一台电脑的画面与键鼠'],
     camera:['摄像头','飞牛上录下来的画面'],
     lan:['内网','把家里的网络搬到手边'],
+    server:['服务端','这台电脑也能当会合服务器'],
     diag:['体检','卡在哪一环，一条条看'],
     settings:['设置','连接、被控与手机访问']
   };
@@ -620,6 +642,7 @@
     $('#title').textContent = titles[t][0]; $('#sub').textContent = titles[t][1];
     if(t==='devices') loadDevices();
     if(t==='camera') loadCams();
+    if(t==='server') loadLocalHub();
     if(t==='remote') api('/api/rd/info');
   }
   $$('#nav button').forEach(b=> b.onclick = ()=>go(b.dataset.tab));
@@ -641,6 +664,31 @@
     if(!(r.devices||[]).length) ul.innerHTML='<li><span class="dot"></span>设备簿还是空的</li>';
   }
   $('#btnRefreshDev').onclick = loadDevices;
+
+  /* ---------- 本机服务端 ---------- */
+  function paintHubLocal(r){
+    const pill=$('#hubLocalPill'), msg=$('#hubLocalMsg'), frame=$('#hubFrame');
+    pill.innerHTML='<i class="'+(r.running?'d ok':'d')+'"></i>'+(r.running?'运行中 · 端口 '+r.port:'未运行');
+    if(r.running && r.url){
+      $('#btnHubStart').textContent='已在运行';
+      msg.textContent='面板地址：127.0.0.1:'+r.port+'，下面的窗口就是它';
+      if(frame.dataset.url!==r.url){ frame.dataset.url=r.url; frame.src=r.url; }
+    } else {
+      $('#btnHubStart').textContent='启动服务端';
+      msg.textContent = r.error ? ('上次启动失败：'+r.error) : '没开的时候不影响远控和内网，开了这台机器也能当中转。';
+      if(frame.dataset.url){ frame.dataset.url=''; frame.src='about:blank'; }
+    }
+  }
+  async function loadLocalHub(){
+    const r = await api('/api/hub/local');
+    if(r && r.ok) paintHubLocal(r);
+  }
+  async function hubLocal(action){
+    const r = await api('/api/hub/local',{method:'POST',body:JSON.stringify({action})});
+    if(r && r.ok) paintHubLocal(r); else alert((r&&r.error)||'操作失败');
+  }
+  $('#btnHubStart').onclick = ()=>hubLocal('start');
+  $('#btnHubStop').onclick = ()=>hubLocal('stop');
 
   /* ---------- 通道 ---------- */
   $('#btnConnect').onclick = async ()=>{
