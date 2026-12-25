@@ -1,0 +1,79 @@
+name: 构建
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: 编译与静态检查（${{ matrix.module }}）
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - identity
+          - channel
+          - gateway
+          - rd
+          - hub
+          - app
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: "-mod=mod"
+    steps:
+      - name: 取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: 编译 ${{ matrix.module }}
+        working-directory: ${{ matrix.module }}
+        run: go build ./...
+
+      - name: 静态检查 ${{ matrix.module }}
+        working-directory: ${{ matrix.module }}
+        run: go vet ./...
+
+  windows-desktop:
+    name: 编译 Windows 桌面端
+    runs-on: windows-latest
+    steps:
+      - name: 取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: 编译 yunremote-desktop.exe
+        working-directory: app
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: amd64
+          GOFLAGS: "-mod=mod"
+        run: go build -trimpath -ldflags "-s -w" -o ../yunremote-desktop.exe ./cmd/yunremote-desktop
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: yunremote-desktop-windows-amd64
+          path: yunremote-desktop.exe
+          if-no-files-found: error
