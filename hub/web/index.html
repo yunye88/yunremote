@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雲远程 · 控制台</title>
+<style>
+  :root {
+    --ink: #0b0b0f; --sub: #6b6b76; --line: rgba(0,0,0,.08);
+    --glass: rgba(255,255,255,.62); --radius: 22px; --fill: rgba(0,0,0,.045);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#f5f5f7; --sub:#a1a1aa; --line:rgba(255,255,255,.12); --glass:rgba(28,28,32,.58); --fill:rgba(255,255,255,.06); }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; min-height:100vh; padding:48px 20px;
+    font: 15px/1.55 -apple-system,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(1200px 600px at 15% 0%, #cfe3ff 0%, transparent 60%),
+      radial-gradient(900px 500px at 85% 10%, #ffd9e6 0%, transparent 55%),
+      radial-gradient(800px 600px at 50% 100%, #d9f5e6 0%, transparent 60%), #f3f4f7;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background:
+      radial-gradient(1200px 600px at 15% 0%, #1b3352 0%, transparent 60%),
+      radial-gradient(900px 500px at 85% 10%, #3a1d2c 0%, transparent 55%),
+      radial-gradient(800px 600px at 50% 100%, #12332a 0%, transparent 60%), #0d0d10; }
+  }
+  .wrap { max-width: 900px; margin: 0 auto; }
+  h1 { margin:0 0 4px; font-size:30px; letter-spacing:-.02em; }
+  h2 { margin:0 0 14px; font-size:15px; font-weight:600; letter-spacing:.01em; }
+  .lead { margin:0 0 28px; color:var(--sub); }
+  .card {
+    padding:22px 24px; margin-bottom:16px; border:1px solid var(--line); border-radius:var(--radius);
+    background:var(--glass); backdrop-filter:blur(24px) saturate(1.4); -webkit-backdrop-filter:blur(24px) saturate(1.4);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 8px 30px rgba(0,0,0,.06);
+  }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:8px 0; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:0; }
+  .k { color:var(--sub); flex:none; }
+  .v { font-family:"SF Mono",ui-monospace,Consolas,monospace; font-size:13px; word-break:break-all; text-align:right; }
+  .hint { color:var(--sub); font-size:13px; margin:12px 0 0; }
+  button {
+    font: inherit; font-size:13px; padding:7px 14px; border-radius:999px; cursor:pointer;
+    border:1px solid var(--line); background:var(--fill); color:var(--ink);
+    transition: transform .16s cubic-bezier(.3,1.4,.5,1), background .16s;
+  }
+  button:hover { background:rgba(0,0,0,.09); }
+  button:active { transform:scale(.96); }
+  .code { font-size:34px; letter-spacing:.22em; font-family:"SF Mono",ui-monospace,monospace; text-align:center; padding:12px 0 4px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#34c759; margin-right:6px; }
+  .dot.off { background:#ff3b30; }
+  .dev { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+  .dev:last-child { border-bottom:0; }
+  .dev small { color:var(--sub); }
+  pre { margin:0; padding:14px; border-radius:14px; background:var(--fill); font-size:12px; overflow:auto; max-height:220px; }
+  .empty { color:var(--sub); font-size:14px; padding:6px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>雲远程</h1>
+  <p class="lead">服务端控制台 · 连接参数、设备与内网访问</p>
+
+  <div class="card">
+    <div class="row"><span class="k">服务状态</span><span class="v"><span id="dot" class="dot"></span><span id="state">检查中</span></span></div>
+    <div class="row"><span class="k">版本</span><span class="v" id="version">—</span></div>
+    <div class="row"><span class="k">运行时长</span><span class="v" id="uptime">—</span></div>
+    <div class="row"><span class="k">已登记设备</span><span class="v" id="devCount">—</span></div>
+  </div>
+
+  <div class="card">
+    <h2>连接参数</h2>
+    <div class="row"><span class="k">ID 服务器</span><span class="v" id="idServer">—</span></div>
+    <div class="row"><span class="k">中继服务器</span><span class="v" id="relay">—</span></div>
+    <div class="row"><span class="k">公钥</span><span class="v" id="pubkey">—</span></div>
+    <div class="row"><span class="k">配对码</span><span class="v"><button id="pairBtn">生成 5 分钟配对码</button></span></div>
+    <div id="pairBox" style="display:none">
+      <div class="code" id="pairCode">------</div>
+      <p class="hint" style="text-align:center" id="pairHint"></p>
+    </div>
+    <p class="hint">把三项参数填进客户端「自建服务器」；配对码给新设备用，输一次即失效。</p>
+  </div>
+
+  <div class="card">
+    <h2>设备</h2>
+    <div id="devices"><p class="empty">暂无设备，客户端首次连接后会自动登记。</p></div>
+  </div>
+
+  <div class="card">
+    <h2>内网访问（WireGuard）</h2>
+    <div class="row"><span class="k">服务端公钥</span><span class="v" id="wgPub">—</span></div>
+    <div class="row"><span class="k">客户端配置</span><span class="v"><button id="wgBtn">生成配置</button></span></div>
+    <div id="wgBox" style="display:none; margin-top:12px"><pre id="wgCfg"></pre></div>
+    <p class="hint">生成后导入手机 WireGuard 客户端，即可像在家一样访问整个内网。</p>
+  </div>
+</div>
+
+<script>
+const token = new URLSearchParams(location.search).get("token") || "";
+const H = token ? { "X-Token": token } : {};
+const $ = id => document.getElementById(id);
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { ...H, ...(opts.headers || {}) } });
+  if (!res.ok) throw new Error(path + " " + res.status);
+  return res.headers.get("content-type")?.includes("json") ? res.json() : res.text();
+}
+
+async function refresh() {
+  try {
+    const s = await api("/api/status");
+    $("dot").className = "dot";
+    $("state").textContent = "运行中";
+    $("version").textContent = s.version;
+    $("uptime").textContent = s.uptime;
+    $("devCount").textContent = s.devices;
+    $("idServer").textContent = s.id_server || "未配置";
+    $("relay").textContent = s.relay || "未配置";
+    $("pubkey").textContent = s.public_key || "未生成";
+    const cfg = await api("/api/config");
+    $("wgPub").textContent = cfg.wg_public_key || "未生成";
+    renderDevices(await api("/api/devices"));
+  } catch (e) {
+    $("dot").className = "dot off";
+    $("state").textContent = "面板异常";
+  }
+}
+
+function renderDevices(list) {
+  const box = $("devices");
+  if (!list || !list.length) {
+    box.innerHTML = '<p class="empty">暂无设备，客户端首次连接后会自动登记。</p>';
+    return;
+  }
+  box.innerHTML = list.map(d => `
+    <div class="dev">
+      <div><div>${d.name || d.id}</div><small>${d.platform || "未知平台"} · ${new Date(d.last_seen).toLocaleString("zh-CN")}</small></div>
+      <button onclick="delDevice('${d.id}')">移除</button>
+    </div>`).join("");
+}
+
+async function delDevice(id) {
+  await api("/api/devices/" + encodeURIComponent(id), { method: "DELETE" });
+  refresh();
+}
+
+$("pairBtn").onclick = async () => {
+  const c = await api("/api/pair", { method: "POST" });
+  $("pairBox").style.display = "block";
+  $("pairCode").textContent = c.code;
+  const tick = () => {
+    const left = Math.max(0, Math.round((new Date(c.expires_at) - Date.now()) / 1000));
+    $("pairHint").textContent = left > 0 ? `${left} 秒后失效` : "已失效，请重新生成";
+    if (left > 0) setTimeout(tick, 1000);
+  };
+  tick();
+};
+
+$("wgBtn").onclick = async () => {
+  const r = await api("/api/wg/client");
+  $("wgBox").style.display = "block";
+  $("wgCfg").textContent = r.config;
+};
+
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>
