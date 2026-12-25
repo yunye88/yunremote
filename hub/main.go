@@ -47,12 +47,15 @@ type Status struct {
 
 var (
 	startedAt = time.Now()
-	version   = "0.3.1"
+	version   = "0.4.0"
 	cfgPath   = flag.String("config", "config.json", "配置文件路径")
 	openAfter = flag.Bool("open", false, "启动后自动打开浏览器面板")
 	cfg       Config
 	store     *Store
 	wg        WGKeys
+	// M2 通道的两个服务端组件：会合表与中继配对表
+	sharedRV    = newRendezvous()
+	sharedRelay = newRelayRegistry()
 )
 
 func loadConfig(path string) Config {
@@ -153,6 +156,7 @@ func main() {
 // newMux 装配全部路由；单独抽出来，测试里可以直接用 httptest 打接口。
 func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
+	registerRV(mux, sharedRV, sharedRelay)
 
 	mux.HandleFunc("GET /api/status", guard(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, Status{

@@ -17,12 +17,13 @@
 | 服务端 | 上游 `hbbs`/`hbbr` 预编译二进制 + 自建管理面板 |
 | 管理面板 | v0.2.0 已装到飞牛（`http://192.168.0.21:8088`），设备/配对码/WireGuard 接口实测通过，见 `docs/02-部署飞牛.md` |
 | 身份模块 M1 | 已完成并双机实测：机器码 → 识别码（9 位 + Luhn 校验）、AES-GCM 与机器绑定落盘、X25519 密钥对，见 `docs/04-身份模块.md` |
+| 通道模块 M2 | 已完成并双机实测：UDP 打洞直连 + TCP 中继兜底，延迟/丢包/抖动可视化，见 `docs/05-通道.md` |
 | 构建工具链 | Go 1.27.5 已装（`C:\Tools\go`），面板三端产物由 `tools/build.py` 出；Rust / Flutter / vcpkg 未装，计划走 GitHub Actions |
-| Windows 安装包 | v0.3.1 已出（Inno Setup，官方简体中文语言包 + 中文许可页，免管理员），安装/运行/卸载全中文实测通过 |
+| Windows 安装包 | v0.4.0 已出（Inno Setup，官方简体中文语言包 + 中文许可页，免管理员），安装/运行/卸载全中文实测通过 |
 
 ## 安装（Windows 预览版）
 
-下载 [`YunRemote-Setup-0.3.1.exe`](https://github.com/yunye88/yunremote/releases/download/v0.3.1/YunRemote-Setup-0.3.1.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限。
+下载 [`YunRemote-Setup-0.4.0.exe`](https://github.com/yunye88/yunremote/releases/download/v0.4.0/YunRemote-Setup-0.4.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限。
 
 装完有两个入口：
 
@@ -30,6 +31,8 @@
 - **雲远程 服务端面板**：本地起管理面板，浏览器自动打开 `127.0.0.1:8088`
 
 卸载不删 `%LOCALAPPDATA%\YunRemote\identity.dat` —— 识别码是设备凭据，不随安装目录走。
+
+通道自检（可选）：安装目录下有 `yunremote-peer.exe`，用来测两台机器之间能不能打洞直连、中继兜底是否正常，用法见 `docs/05-通道.md`。
 
 自己编译安装包：`python tools\build.py`（出二进制）→ `python tools\build_installer.py`（出 Setup）。官方 Inno 包不自带简体中文语言文件，所以 `.iss` 用 `Default.isl` + `[Messages]` 覆盖成中文；`launchers\*.cmd` 刻意只用 ASCII + CRLF，否则 cmd.exe 按 OEM 代码页解析 UTF-8 时会吃掉引号导致路径被拆断。
 
@@ -52,7 +55,10 @@
 
 ```
 src/ libs/ flutter/   上游 RustDesk 内核（尽量少改）
-hub/                  自建管理面板（Go）
+identity/             身份模块：机器码 → 识别码、设备密钥
+channel/              通道模块：打洞直连 + 中继兜底 + 线路质量
+hub/                  自建管理面板与会合/中继服务（Go）
+installer/            Windows 安装包脚本（Inno Setup，全中文）
 packaging/fpk/        飞牛 FPK 打包
 tools/release.py      一键发版
 docs/                 架构与决策记录

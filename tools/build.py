@@ -35,6 +35,15 @@ PACKAGES = {
             "arm64": ("linux", "arm64", "yunremote-id-linux-arm64"),
         },
     },
+    "peer": {
+        "dir": ROOT / "channel",
+        "pkg": "./cmd/yunremote-peer",
+        "targets": {
+            "linux": ("linux", "amd64", "yunremote-peer-linux-amd64"),
+            "windows": ("windows", "amd64", "yunremote-peer.exe"),
+            "arm64": ("linux", "arm64", "yunremote-peer-linux-arm64"),
+        },
+    },
 }
 
 
