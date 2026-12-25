@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	yunremote/channel v0.0.0
+	yunremote/rd v0.0.0
 	yunremote/gateway v0.0.0
 	yunremote/identity v0.0.0
 )
@@ -19,4 +20,5 @@ replace (
 	yunremote/channel => ../channel
 	yunremote/gateway => ../gateway
 	yunremote/identity => ../identity
+	yunremote/rd => ../rd
 )

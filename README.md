@@ -1,83 +1,101 @@
 # 雲远程（yunremote）
 
-自建的远程控制与内网穿透工具：一台常开的 NAS 做服务端，电脑和手机随时连回家。
+自建的远程控制与内网穿透工具：一台常开的 NAS（飞牛）做会合与出口，电脑和手机随时连回家。
 
-- **飞牛 NAS**：穿透服务端（ID 注册 / 打洞协调 / 中继）+ 管理面板
-- **Windows**：被控端 + 主控端（采集、编码、输入、文件、剪贴板）
-- **Android**：主控端（远程桌面 + 内网访问）
+- **飞牛 NAS**：只做穿透服务端（登记 / 打洞协调 / 中继）+ 管理面板，静默无界面
+- **Windows**：一个 exe 双角色 —— 被控端（让别人看画面、动键鼠）+ 主控端（连别的机器、进内网），带 Apple 风格界面，可隐藏后台
+- **Android**：主控端，用手机浏览器打开桌面端页面即可（PWA，可添加到主屏），不另做 APK
 - 不做 iOS / macOS 端
-
-## 现状
-
-| 事项 | 状态 |
-|---|---|
-| 仓库骨架 | 已建立 |
-| 网络入口方案 | 已定（见 `docs/decisions/0001-网络入口.md`） |
-| 客户端 | 基于 RustDesk fork，待接入 |
-| 服务端 | 上游 `hbbs`/`hbbr` 预编译二进制 + 自建管理面板 |
-| 管理面板 | v0.2.0 已装到飞牛（`http://192.168.0.21:8088`），设备/配对码/WireGuard 接口实测通过，见 `docs/02-部署飞牛.md` |
-| 身份模块 M1 | 已完成并双机实测：机器码 → 识别码（9 位 + Luhn 校验）、AES-GCM 与机器绑定落盘、X25519 密钥对，见 `docs/04-身份模块.md` |
-| 通道模块 M2 | 已完成并双机实测：UDP 打洞直连 + TCP 中继兜底；数据面走 QUIC（加密、可靠、多路复用），见 `docs/05-通道.md` |
-| 内网模块 M3 | 已完成：SOCKS5 代理 + 端口转发，用户态实现，不需要虚拟网卡与管理员权限，见 `docs/06-客户端与内网.md` |
-| 远控模块 M4 | 复用 RustDesk 客户端，桌面端一键拉起，被控 ID 走自建 hbbs |
-| 设备簿 M5 / 体检 M6 / 更新 M7 | 已完成：识别码即设备 ID，六项体检定位卡点，版本检查读 GitHub Release |
-| 界面 M8 | 已完成：毛玻璃界面，深/浅色跟随系统，应用窗口模式、关窗后进程常驻 |
-| 桌面壳 | `yunremote-desktop.exe`（被控 + 主控 + 内网，有界面），可 `--background` 后台常驻 |
-| 飞牛壳 | `yunremote-node`，systemd 托管、静默无界面 |
-| 安卓壳 | 未开始：需要 Android SDK 工具链，浏览器可先看面板 |
-| 构建工具链 | Go 1.27.5 已装（`C:\Tools\go`），面板三端产物由 `tools/build.py` 出；Rust / Flutter / vcpkg 未装，计划走 GitHub Actions |
-| Windows 安装包 | v0.4.0 已出（Inno Setup，官方简体中文语言包 + 中文许可页，免管理员），安装/运行/卸载全中文实测通过 |
 
 ## 安装（Windows 预览版）
 
-下载 [`YunRemote-Setup-0.5.0.exe`](https://github.com/yunye88/yunremote/releases/download/v0.5.0/YunRemote-Setup-0.5.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限。
+下载 [`YunRemote-Setup-0.6.0.exe`](https://github.com/yunye88/yunremote/releases/download/v0.6.0/YunRemote-Setup-0.6.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完有三个入口：
 
-- **雲远程**：主程序，一个窗口里管识别码、通道、内网代理、端口转发、设备、远控、体检
+- **雲远程**：主程序，一个窗口里管识别码、通道、远控、摄像头、内网代理、端口转发、设备、体检、设置
 - **雲远程 身份工具**：显示本机识别码、公钥、指纹采集项
 - **雲远程 服务端面板**：本地起管理面板，浏览器自动打开 `127.0.0.1:8088`
 
-装好之后第一件事：主程序「设置」里填会合服务器地址与令牌，「对方识别码」填家里那台机器的识别码（留空就是连自己，用于自测）。
+第一次用的顺序：
+
+1. 「设置 → 连接」填会合服务器地址（`http://192.168.0.21:8088`）与面板令牌
+2. 「设置 → 本机作为被控」打开「允许别人连进来」；要让人远程操作就再打开「允许看画面」「允许操作鼠标键盘」
+3. 「设置 → 手机访问」打开后重启软件，手机同一 Wi-Fi 下打开面板给的地址（带访问码）即可远控或看摄像头
+4. 「远控」页填对方识别码 → 开始观看
 
 卸载不删 `%LOCALAPPDATA%\YunRemote\identity.dat` —— 识别码是设备凭据，不随安装目录走。
 
-通道自检（可选）：安装目录下有 `yunremote-peer.exe`，用来测两台机器之间能不能打洞直连、中继兜底是否正常，用法见 `docs/05-通道.md`。
+## 功能现状
 
-自己编译安装包：`python tools\build.py`（出二进制）→ `python tools\build_installer.py`（出 Setup）。官方 Inno 包不自带简体中文语言文件，所以 `.iss` 用 `Default.isl` + `[Messages]` 覆盖成中文；`launchers\*.cmd` 刻意只用 ASCII + CRLF，否则 cmd.exe 按 OEM 代码页解析 UTF-8 时会吃掉引号导致路径被拆断。
+| 模块 | 状态 |
+|---|---|
+| 身份 M1 | 机器码 → 10 位识别码（含 Luhn 校验）、AES-GCM 与机器绑定落盘、X25519 密钥对，见 `docs/04-身份模块.md` |
+| 通道 M2 | UDP 打洞直连 + TCP 中继兜底，数据面 QUIC（加密、可靠、多路复用），见 `docs/05-通道.md` |
+| 内网 M3 | SOCKS5 代理 + 端口转发，用户态，不装虚拟网卡、不要管理员，见 `docs/06-客户端与内网.md` |
+| 远控 M4 | **自研**画面 + 输入：被控端 GDI 截屏 → 缩放 → JPEG 顺着同一条 QUIC 通道推给主控端，主控端把鼠标键盘事件回送注入；界面里直接看画面、直接点，见 `docs/07-远控.md` |
+| 摄像头 M9 | 飞牛节点用 ffmpeg 把 RTSP/HTTP 流按段切片录到 `/vol1/1000/camera/<名字>/`，界面里按摄像头浏览、回放（支持拖进度），见 `docs/08-摄像头.md` |
+| 设备簿 M5 / 体检 M6 / 更新 M7 | 识别码即设备 ID；六项体检定位卡点；版本检查读 GitHub Release |
+| 界面 M8 | Apple HIG + Liquid Glass：分层灰阶、毛玻璃、圆角卡片、分段控件，深/浅色跟随系统；手机宽度自动变底部标签栏 |
+| 桌面壳 | `yunremote-desktop.exe`（被控 + 主控 + 远控 + 内网，有界面），`--background` 后台常驻，关窗进程不停 |
+| 飞牛壳 | `yunremote-node`，systemd 托管、静默无界面，兼做内网出口与摄像头录像 |
+| 手机壳 | PWA：`manifest.webmanifest` + 图标，添加到主屏后像 App 一样全屏；访问受六位访问码保护 |
+| Windows 安装包 | Inno Setup，官方简体中文语言包 + 中文许可页，免管理员；0.6.0 已实测安装/运行/卸载 |
 
 ## 架构
 
 ```
-手机/电脑(客户端)  ──┐
-                     ├─→ 公网入口(hbbs 协调 → 打洞直连，失败走 hbbr 中继)
-家里 Windows(被控)  ──┘            ↑
-                              飞牛 NAS：管理面板 / 密钥分发 / 内网访问(WireGuard)
+              ┌──────────── 飞牛 NAS（192.168.0.21）────────────┐
+              │  yunremote-hub  :8088  登记 / 打洞协调 / 面板    │
+              │  yunremote-node        内网出口 + 摄像头录像     │
+              └───────────────▲────────────────────────────────┘
+                              │ 登记 + 交换地址（HTTP）
+   家里 Windows（被控端）──────┼──────► 主控端（电脑 / 手机）
+   GDI 截屏 + 输入注入          │       看画面 + 发输入
+              └──── QUIC 通道（先打洞直连，打不通走中继）────►
 ```
 
 设计要点：
 
-1. **一套传输两处复用**：远程桌面与内网访问共用同一个服务端，不重复造网络层。
-2. **模块只通过协议通信**：UI 只调 bridge，面板只走 API，便于后续替换实现。
-3. **稳定性优先**：打洞优先、中继兜底，连接质量可视化。
+1. **一条通道复用所有功能**：内网连接、端口转发、远控画面、远控输入都是同一条 QUIC 通道上的不同「流」，靠流首字节的命令字分流，不需要为每个功能单开端口。
+2. **模块只通过协议通信**：`identity` / `channel` / `gateway` / `rd` / `camera` 各自独立 `go.mod`，界面只调本机 HTTP 接口。
+3. **稳定性优先**：打洞优先、中继兜底；通道断了自动重拨；被控端反复开关不会把 UDP 端口占死。
+4. **零配置优先**：默认只连自己家那台飞牛，不需要域名、DDNS、端口映射，也不需要 VPS。
 
 ## 目录
 
 ```
-src/ libs/ flutter/   上游 RustDesk 内核（尽量少改）
+app/                  三个壳共用一套内核（desktop / node）
+  internal/core/      配置、身份、通道客户端、体检、更新
+  internal/ui/        界面（内嵌 HTML，Apple 风格）
+  internal/camera/    摄像头录像（ffmpeg 切片）
 identity/             身份模块：机器码 → 识别码、设备密钥
-app/                  桌面端与节点（三个壳共用一套内核）
-gateway/              内网：SOCKS5 代理 + 端口转发
-channel/              通道模块：打洞直连 + 中继兜底 + 线路质量
-hub/                  自建管理面板与会合/中继服务（Go）
+channel/              通道：打洞直连 + 中继兜底 + QUIC 数据面
+gateway/              内网：SOCKS5 代理 + 端口转发 + 流分流钩子
+rd/                   远控：截屏、缩放、JPEG、输入注入（纯 syscall，无第三方客户端）
+hub/                  管理面板与会合/中继服务（Go）
 installer/            Windows 安装包脚本（Inno Setup，全中文）
-packaging/fpk/        飞牛 FPK 打包
-tools/release.py      一键发版
+packaging/            systemd 单元 / 飞牛打包
+tools/                构建、部署、发版脚本
 docs/                 架构与决策记录
+```
+
+## 自己编译
+
+```powershell
+$env:GOPROXY="https://goproxy.cn,direct"
+python tools\build.py hub id peer desktop node     # 出二进制到 dist/
+python tools\build_installer.py                    # 出 Windows 安装包
+```
+
+飞牛部署：
+
+```bash
+sudo install -m 755 yunremote-node-linux-amd64 /opt/yunremote/bin/yunremote-node
+sudo install -m 755 yunremote-hub-linux-amd64  /opt/yunremote/yunremote-hub
+sudo systemctl restart yunremote-hub yunremote-node
 ```
 
 ## 许可证与来源
 
-本项目基于 [RustDesk](https://github.com/rustdesk/rustdesk)（AGPL-3.0）二次开发，整体以 **AGPL-3.0** 发布，详见 `LICENSE` 与 `NOTICE`。
-
-使用或分发本软件时，请遵守 AGPL-3.0：保留原作者版权声明、标注修改、并以同一许可证开放源码。
+以 **AGPL-3.0** 发布，详见 `LICENSE` 与 `NOTICE`。早期曾 fork [RustDesk](https://github.com/rustdesk/rustdesk)（AGPL-3.0）复用其远控思路与部分界面素材；0.6.0 起远控改为本仓库自研实现（`rd/`），不再依赖外部客户端。

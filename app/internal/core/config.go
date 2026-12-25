@@ -4,16 +4,17 @@
 package core
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"runtime"
+	"strings"
 )
 
 // Version 当前版本，发版时改这里与 VERSION。
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 // Forward 一条端口转发：本机 listen → 对方内网 target。
 type Forward struct {
@@ -23,20 +24,43 @@ type Forward struct {
 	Label   string `json:"label,omitempty"`
 }
 
+// CameraCfg 一路摄像头：从摄像头把流录到本机磁盘（飞牛上就是 /vol1/1000/camera/<name>）。
+type CameraCfg struct {
+	Name       string `json:"name"`
+	URL        string `json:"url"`                   // rtsp://user:pass@ip:554/stream
+	Dir        string `json:"dir,omitempty"`         // 留空用默认目录
+	SegmentSec int    `json:"segment_sec,omitempty"` // 每段多长，默认 300 秒
+	Enabled    bool   `json:"enabled"`
+}
+
 // Config 桌面端与节点端的配置。
 type Config struct {
-	Hub        string    `json:"hub"`          // 会合服务器，如 http://192.168.0.21:8088
-	Token      string    `json:"token"`        // 面板令牌
-	DeviceName string    `json:"device_name"`  // 本机显示名
-	PeerCode   string    `json:"peer_code"`    // 要连的那台机器的识别码（留空=连本机，用于自测）
-	UDPAddr    string    `json:"udp_addr"`     // 被控端 UDP 监听，默认 :43000
-	ServeOn    bool      `json:"serve_on"`     // 是否允许别人连进来（被控）
-	SocksOn    bool      `json:"socks_on"`     // 是否开 SOCKS5 代理
-	SocksAddr  string    `json:"socks_addr"`   // 默认 127.0.0.1:1080
+	Hub        string    `json:"hub"`         // 会合服务器，如 http://192.168.0.21:8088
+	Token      string    `json:"token"`       // 面板令牌
+	DeviceName string    `json:"device_name"` // 本机显示名
+	PeerCode   string    `json:"peer_code"`   // 要连的那台机器的识别码（留空=连本机，用于自测）
+	UDPAddr    string    `json:"udp_addr"`    // 被控端 UDP 监听，默认 :43000
+	ServeOn    bool      `json:"serve_on"`    // 是否允许别人连进来（被控）
+	SocksOn    bool      `json:"socks_on"`    // 是否开 SOCKS5 代理
+	SocksAddr  string    `json:"socks_addr"`  // 默认 127.0.0.1:1080
 	Forwards   []Forward `json:"forwards"`
-	Allow      []string  `json:"allow"`       // 允许访问的网段，空则默认私有网段
-	AutoStart  bool      `json:"auto_start"`  // 开机自启
+	Allow      []string  `json:"allow"`      // 允许访问的网段，空则默认私有网段
+	AutoStart  bool      `json:"auto_start"` // 开机自启
 	RemotePath string    `json:"remote_path,omitempty"`
+
+	// 远控（本机被别人操作）
+	RdOn      bool `json:"rd_on"`      // 允许对方看本机画面
+	RdInput   bool `json:"rd_input"`   // 允许对方操作鼠标键盘
+	RdWidth   int  `json:"rd_width"`   // 推流分辨率宽度
+	RdFPS     int  `json:"rd_fps"`     // 目标帧率
+	RdQuality int  `json:"rd_quality"` // JPEG 质量
+
+	// 手机访问（同一局域网）
+	LanOn      bool   `json:"lan_on"`      // 界面监听 0.0.0.0，手机能打开
+	AccessCode string `json:"access_code"` // 手机访问码，进界面要带它
+
+	// 摄像头录像（飞牛节点用）
+	Cameras []CameraCfg `json:"cameras"`
 }
 
 // DialCode 主控端要连的识别码：填了「对方识别码」就按它连，没填就连自己（自测/单机待命）。
@@ -61,16 +85,29 @@ func (c Config) DialCode(own string) string {
 // Default 出厂默认值：指向家里那台 NAS。
 func Default() Config {
 	return Config{
-		Hub:        "http://192.168.0.21:8088",
-		UDPAddr:    ":43000",
-		ServeOn:    true,
-		SocksOn:    false,
-		SocksAddr:  "127.0.0.1:1080",
+		Hub:       "http://192.168.0.21:8088",
+		UDPAddr:   ":43000",
+		ServeOn:   true,
+		SocksOn:   false,
+		SocksAddr: "127.0.0.1:1080",
+		RdWidth:   1280,
+		RdFPS:     12,
+		RdQuality: 55,
 		DeviceName: hostName(),
 		Forwards: []Forward{
 			{Listen: "127.0.0.1:15666", Target: "192.168.0.21:5666", Enabled: false, Label: "飞牛面板"},
 		},
 	}
+}
+
+// NewAccessCode 六位数字访问码，手机进界面时要带上，避免同网段谁都能点开。
+func NewAccessCode() string {
+	var b [3]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "123456"
+	}
+	n := int(b[0])<<16 | int(b[1])<<8 | int(b[2])
+	return fmt.Sprintf("%06d", n%1000000)
 }
 
 func hostName() string {
@@ -137,6 +174,19 @@ func Load() (Config, error) {
 	}
 	if c.DeviceName == "" {
 		c.DeviceName = hostName()
+	}
+	if c.RdWidth <= 0 {
+		c.RdWidth = 1280
+	}
+	if c.RdFPS <= 0 {
+		c.RdFPS = 12
+	}
+	if c.RdQuality <= 0 {
+		c.RdQuality = 55
+	}
+	if c.AccessCode == "" {
+		c.AccessCode = NewAccessCode()
+		_ = c.Save()
 	}
 	return c, nil
 }

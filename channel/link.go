@@ -64,6 +64,9 @@ func (s *Server) Port() int {
 
 // Run 常驻跑，直到 ctx 取消。每进来一条通道就起一个 goroutine 调 handle。
 func (s *Server) Run(ctx context.Context, handle func(*Tunnel)) error {
+	// ctx 一取消就把 UDP 端口放掉：界面里开关「待命」会反复起停，
+	// 端口不还回去下一次 ListenPacket 就撞 bind 冲突。
+	defer s.pc.Close()
 	// 1) 直连监听：同一个 socket 上既收打洞包也收 QUIC 握手
 	ln, err := ListenTunnel(s.pc, s.sess, "udp-direct")
 	if err != nil {

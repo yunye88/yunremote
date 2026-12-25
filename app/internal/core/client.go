@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"sync"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"yunremote/channel"
 	"yunremote/gateway"
 	"yunremote/identity"
+	"yunremote/rd"
 )
 
 // Device 本机身份（识别码 + 公钥）。
@@ -44,6 +46,10 @@ type Client struct {
 	mu   sync.Mutex
 	tun  *channel.Tunnel
 	kind string
+
+	// dialMu 只串行化「建通道」这件事，不和 mu 混用：
+	// 建通道要 1~25 秒，如果占着 mu，界面上连状态都读不到（整页卡住）。
+	dialMu sync.Mutex
 }
 
 // NewClient 用配置造一个客户端。
@@ -54,17 +60,29 @@ func NewClient(hub, token, code string, log func(string, ...any)) *Client {
 // Tunnel 拿当前通道；没有就新连一条。
 func (c *Client) Tunnel(ctx context.Context) (*channel.Tunnel, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.tun != nil {
-		return c.tun, nil
+	t := c.tun
+	c.mu.Unlock()
+	if t != nil {
+		return t, nil
 	}
-	t, err := channel.Dial(ctx, c.opt)
+	c.dialMu.Lock()
+	defer c.dialMu.Unlock()
+	// 排队等锁期间可能已经有人连上了，再看一眼
+	c.mu.Lock()
+	t = c.tun
+	c.mu.Unlock()
+	if t != nil {
+		return t, nil
+	}
+	nt, err := channel.Dial(ctx, c.opt)
 	if err != nil {
 		return nil, err
 	}
-	c.tun = t
-	c.kind = t.Kind()
-	return t, nil
+	c.mu.Lock()
+	c.tun = nt
+	c.kind = nt.Kind()
+	c.mu.Unlock()
+	return nt, nil
 }
 
 // Kind 当前通道类型（还没连上是空）。
@@ -121,6 +139,7 @@ func NewServer(cfg Config, code string, log func(string, ...any)) *Server {
 }
 
 // Run 常驻。每个进来的通道都开一个网关服务，直到 ctx 取消。
+// 同一条通道上既跑内网网关，也跑远控画面/输入两类流，靠命令字分流。
 func (s *Server) Run(ctx context.Context) error {
 	opt := channel.Options{
 		Hub:     s.cfg.Hub,
@@ -135,8 +154,20 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	s.log("被控端已启动：识别码 %s，UDP 端口 %d", s.code, srv.Port())
 	return srv.Run(ctx, func(t *channel.Tunnel) {
-		gateway.Serve(ctx, t, gateway.Policy{Allow: s.cfg.Allow}, s.log)
+		gateway.ServeWith(ctx, t, gateway.Policy{Allow: s.cfg.Allow}, s.extra(), s.log)
 	})
+}
+
+// extra 远控流的分发：开关没打开就直接拒，免得对方以为连上了却没画面。
+func (s *Server) extra() gateway.Extra {
+	rd.SetInputAllowed(s.cfg.RdInput)
+	if !s.cfg.RdOn {
+		return nil
+	}
+	s.log("远控已允许：对方可以看画面%s", map[bool]string{true: "并操作鼠标键盘", false: "（只读，不能操作）"}[s.cfg.RdInput])
+	return func(cmd byte, st io.ReadWriteCloser) bool {
+		return rd.Handle(cmd, st, s.log)
+	}
 }
 
 // Probe 测一次线路质量（不建长连接）：返回通道类型与耗时。
