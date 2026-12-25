@@ -6,7 +6,7 @@
 ; 不要改成 compiler:Languages\ChineseSimplified.isl，那台机器上通常没有这个文件。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.6.0"
+  #define MyAppVersion "0.7.0"
 #endif
 
 #define MyAppName "雲远程"
@@ -56,6 +56,10 @@ Source: "..\dist\yunremote-node.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-id.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-hub.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-peer.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\ui\YunRemote.UI.exe"; DestDir: "{app}\ui"; Flags: ignoreversion
+Source: "..\dist\ui\Microsoft.Web.WebView2.Core.dll"; DestDir: "{app}\ui"; Flags: ignoreversion
+Source: "..\dist\ui\Microsoft.Web.WebView2.WinForms.dll"; DestDir: "{app}\ui"; Flags: ignoreversion
+Source: "..\dist\ui\WebView2Loader.dll"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "..\LICENCE"; DestDir: "{app}"; Flags: ignoreversion
@@ -65,19 +69,23 @@ Source: "..\docs\06-客户端与内网.md"; DestDir: "{app}\docs"; Flags: ignore
 Source: "..\docs\07-远控.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\08-摄像头.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
+[InstallDelete]
+; 0.7.0 起三个图标合成一个：清掉老版本留下的两个独立快捷方式
+Type: files; Name: "{group}\雲远程 身份工具.lnk"
+Type: files; Name: "{group}\雲远程 服务端面板.lnk"
+Type: files; Name: "{autodesktop}\雲远程 身份工具.lnk"
+Type: files; Name: "{autodesktop}\雲远程 服务端面板.lnk"
+
 [Icons]
 ; 直接指向 exe，不再套 cmd：批处理在中文 Windows 上极易被代码页搞乱，而且控制台标题是英文
-Name: "{group}\雲远程"; Filename: "{app}\yunremote-desktop.exe"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "雲远程 主程序（被控 + 主控 + 内网）"
-Name: "{group}\雲远程 身份工具"; Filename: "{app}\yunremote-id.exe"; Parameters: "show --wait"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "查看本机识别码与公钥"
-Name: "{group}\雲远程 服务端面板"; Filename: "{app}\yunremote-hub.exe"; Parameters: "--open"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}\server"; Comment: "启动本机管理面板并打开浏览器"
+; 桌面上只留一个「雲远程」：身份信息在概览页，服务端面板在主程序里（客户区 → 服务端）
+Name: "{group}\雲远程"; Filename: "{app}\yunremote-desktop.exe"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "雲远程（被控 + 主控 + 内网 + 服务端）"
 Name: "{group}\身份模块说明"; Filename: "{app}\docs\04-身份模块.md"
 Name: "{group}\通道模块说明"; Filename: "{app}\docs\05-通道.md"
 Name: "{group}\客户端与内网说明"; Filename: "{app}\docs\06-客户端与内网.md"
 Name: "{group}\远控与摄像头说明"; Filename: "{app}\docs\07-远控.md"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\雲远程"; Filename: "{app}\yunremote-desktop.exe"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "雲远程 主程序"; Tasks: desktopicon
-Name: "{autodesktop}\雲远程 身份工具"; Filename: "{app}\yunremote-id.exe"; Parameters: "show --wait"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "查看本机识别码与公钥"; Tasks: desktopicon
-Name: "{autodesktop}\雲远程 服务端面板"; Filename: "{app}\yunremote-hub.exe"; Parameters: "--open"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}\server"; Comment: "启动本机管理面板并打开浏览器"; Tasks: desktopicon
+Name: "{autodesktop}\雲远程"; Filename: "{app}\yunremote-desktop.exe"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "雲远程"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\yunremote-desktop.exe"; Description: "立即启动雲远程"; Flags: postinstall nowait

@@ -16,8 +16,35 @@ func setConsole() {
 	_, _, _ = k.NewProc("SetConsoleCP").Call(65001)
 }
 
-// openWindow 用 Edge/Chrome 的应用窗口模式打开界面：没有地址栏、没有标签页，看起来就是个原生程序。
+// shellCmd 记着外壳进程，主程序退出时把它一起收掉，别留个空窗口在那儿。
+var shellCmd *exec.Cmd
+
+// closeWindow 主程序要退了：外壳也跟着退。
+func closeWindow() {
+	if shellCmd == nil || shellCmd.Process == nil {
+		return
+	}
+	_ = shellCmd.Process.Kill()
+	shellCmd = nil
+}
+
+// openWindow 打开界面窗口。
+//
+// 首选自带外壳 ui\YunRemote.UI.exe：Win32 窗体 + WebView2，任务栏、标题、图标都是「雲远程」自己，
+// 关窗缩到托盘，看起来就是个桌面程序，不是浏览器。
+// 只有当外壳缺失（比如只拷了单个 exe）时才退回 Edge/Chrome 的应用窗口模式。
 func openWindow(url string) error {
+	self, _ := os.Executable()
+	host := filepath.Join(filepath.Dir(self), "ui", "YunRemote.UI.exe")
+	if _, err := os.Stat(host); err == nil {
+		cmd := exec.Command(host, "--url", url)
+		// 只屏蔽控制台，别用 HideWindow：那会带上 STARTF_USESHOWWINDOW=SW_HIDE，
+		// WinForms 的第一次 ShowWindow 会照着这个值走，窗口一上来就是隐身的。
+		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+		shellCmd = cmd
+		return cmd.Start()
+	}
+
 	cands := []string{
 		filepath.Join(os.Getenv("ProgramFiles(x86)"), `Microsoft\Edge\Application\msedge.exe`),
 		filepath.Join(os.Getenv("ProgramFiles"), `Microsoft\Edge\Application\msedge.exe`),

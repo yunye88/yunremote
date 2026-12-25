@@ -9,13 +9,13 @@
 
 ## 安装（Windows 预览版）
 
-下载 [`YunRemote-Setup-0.6.0.exe`](https://github.com/yunye88/yunremote/releases/download/v0.6.0/YunRemote-Setup-0.6.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-0.7.0.exe`](https://github.com/yunye88/yunremote/releases/download/v0.7.0/YunRemote-Setup-0.7.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
-装完有三个入口：
+装完只有一个入口：**雲远程**。原来并排的三个图标已经收进一个程序里 ——
 
-- **雲远程**：主程序，一个窗口里管识别码、通道、远控、摄像头、内网代理、端口转发、设备、体检、设置
-- **雲远程 身份工具**：显示本机识别码、公钥、指纹采集项
-- **雲远程 服务端面板**：本地起管理面板，浏览器自动打开 `127.0.0.1:8088`
+- 识别码、公钥在「概览」页
+- 服务端面板在「服务端」页（起停按钮 + 面板本体就嵌在页面里，不用再开浏览器）
+- 窗口是自带的 Win32 窗体（`ui\YunRemote.UI.exe` + WebView2），有标题栏、任务栏条目和托盘图标，不是浏览器窗口；关窗缩小到托盘，托盘菜单里「退出程序」才是真退出
 
 第一次用的顺序：
 
@@ -40,7 +40,7 @@
 | 桌面壳 | `yunremote-desktop.exe`（被控 + 主控 + 远控 + 内网，有界面），`--background` 后台常驻，关窗进程不停 |
 | 飞牛壳 | `yunremote-node`，systemd 托管、静默无界面，兼做内网出口与摄像头录像 |
 | 手机壳 | PWA：`manifest.webmanifest` + 图标，添加到主屏后像 App 一样全屏；访问受六位访问码保护 |
-| Windows 安装包 | Inno Setup，官方简体中文语言包 + 中文许可页，免管理员；0.6.0 已实测安装/运行/卸载 |
+| Windows 安装包 | Inno Setup，官方简体中文语言包 + 中文许可页，免管理员；0.7.0 单图标安装、原生窗口、面板内置已实测 |
 
 ## 架构
 

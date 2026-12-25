@@ -1,0 +1,215 @@
+// 雲远程 桌面外壳（原生窗口 + WebView2）
+//
+// 为什么不用「浏览器 --app 模式」：那样任务栏、进程名、Alt-Tab 里都是 Edge，
+// 用户一眼就看出来是网页。这里用 Win32 窗体 + WebView2 承载同一套界面，
+// 窗口标题、图标、任务栏项都是「雲远程」自己，关窗缩到托盘，进程继续在后台跑。
+//
+// 编译：tools\build_ui.py（csc.exe，C# 5 语法，别用字符串插值 / ?. / => 表达式成员）
+using System;
+using System.Drawing;
+using System.IO;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+static class Win32
+{
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindow(string cls, string title);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr child, string cls, string title);
+
+    [DllImport("user32.dll")]
+    public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr h);
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr h, int cmd);
+}
+
+static class Program
+{
+    public const string AppTitle = "雲远程";
+    public const uint WM_SHOWME = 0x8000 + 1;
+
+    static Mutex mutex;
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        string url = "http://127.0.0.1:8899/";
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--url" && i + 1 < args.Length) url = args[i + 1];
+        }
+
+        bool created;
+        mutex = new Mutex(true, "Global\\YunRemote.UI.SingleInstance", out created);
+        if (!created)
+        {
+            // 已经有一个窗口：把它叫到前台，自己不重复开
+            IntPtr h = Win32.FindWindow(null, AppTitle);
+            if (h != IntPtr.Zero)
+            {
+                Win32.ShowWindow(h, 9); // SW_RESTORE
+                Win32.PostMessage(h, WM_SHOWME, IntPtr.Zero, IntPtr.Zero);
+                Win32.SetForegroundWindow(h);
+            }
+            return;
+        }
+
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new MainForm(url));
+    }
+}
+
+class MainForm : Form
+{
+    readonly string startUrl;
+    WebView2 web;
+    NotifyIcon tray;
+    bool reallyQuit;
+
+    public MainForm(string url)
+    {
+        startUrl = url;
+        Text = Program.AppTitle;
+        Width = 1180;
+        Height = 800;
+        MinimumSize = new Size(920, 640);
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Color.FromArgb(242, 243, 247);
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+        catch { }
+
+        web = new WebView2();
+        web.Dock = DockStyle.Fill;
+        Controls.Add(web);
+
+        Load += OnLoaded;
+        FormClosing += OnClosing;
+
+        BuildTray();
+    }
+
+    void BuildTray()
+    {
+        tray = new NotifyIcon();
+        tray.Icon = Icon;
+        tray.Text = Program.AppTitle;
+        tray.Visible = true;
+        ContextMenuStrip menu = new ContextMenuStrip();
+        menu.Items.Add("显示主界面", null, delegate { ShowFromTray(); });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("退出程序", null, delegate { QuitAll(); });
+        tray.ContextMenuStrip = menu;
+        tray.DoubleClick += delegate { ShowFromTray(); };
+    }
+
+    async void OnLoaded(object sender, EventArgs e)
+    {
+        // 万一被父进程用 SW_HIDE 拉起来（STARTF_USESHOWWINDOW），这里强行亮出来
+        BeginInvoke((Action)delegate
+        {
+            Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Win32.SetForegroundWindow(Handle);
+        });
+
+        try
+        {
+            string dataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "YunRemote", "WebView2");
+            Directory.CreateDirectory(dataDir);
+            CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, dataDir);
+            await web.EnsureCoreWebView2Async(env);
+
+            CoreWebView2Settings st = web.CoreWebView2.Settings;
+            st.AreDefaultContextMenusEnabled = false;
+            st.IsStatusBarEnabled = false;
+            st.AreDevToolsEnabled = false;
+            st.IsZoomControlEnabled = false;
+            st.IsPasswordAutosaveEnabled = false;
+            st.IsGeneralAutofillEnabled = false;
+            web.DefaultBackgroundColor = Color.FromArgb(242, 243, 247);
+
+            // 站内不开新窗口：外链一律用系统浏览器打开
+            web.CoreWebView2.NewWindowRequested += delegate(object s2, CoreWebView2NewWindowRequestedEventArgs a)
+            {
+                a.Handled = true;
+                try { System.Diagnostics.Process.Start(a.Uri); }
+                catch { }
+            };
+
+            // 带个时间戳，免得 WebView2 拿缓存里的旧界面糊弄人（#锚点要留在最后）
+            int hi = startUrl.IndexOf('#');
+            string head = hi >= 0 ? startUrl.Substring(0, hi) : startUrl;
+            string frag = hi >= 0 ? startUrl.Substring(hi) : "";
+            string bust = head + (head.IndexOf('?') >= 0 ? "&" : "?")
+                + "_t=" + DateTime.Now.Ticks.ToString() + frag;
+            web.CoreWebView2.Navigate(bust);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("界面组件（WebView2）没能启动：\n" + ex.Message +
+                "\n\n请确认系统里有 Microsoft Edge WebView2 运行时（Win10/11 一般自带）。",
+                Program.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == (int)Program.WM_SHOWME)
+        {
+            ShowFromTray();
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    void ShowFromTray()
+    {
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        Win32.SetForegroundWindow(Handle);
+    }
+
+    void OnClosing(object sender, FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing && !reallyQuit)
+        {
+            // 关窗不是退出：收到托盘，后台服务照跑
+            e.Cancel = true;
+            Hide();
+            tray.ShowBalloonTip(2500, "雲远程 仍在运行",
+                "窗口收到托盘了。双击托盘图标可以再打开，右键可以彻底退出。",
+                ToolTipIcon.Info);
+        }
+    }
+
+    void QuitAll()
+    {
+        reallyQuit = true;
+        try
+        {
+            // 顺手把后台服务一起停掉，别留幽灵进程
+            WebRequest req = WebRequest.Create("http://127.0.0.1:8899/api/quit");
+            req.Method = "POST";
+            req.Timeout = 2000;
+            using (WebResponse resp = req.GetResponse()) { }
+        }
+        catch { }
+        if (tray != null) tray.Visible = false;
+        Application.Exit();
+    }
+}

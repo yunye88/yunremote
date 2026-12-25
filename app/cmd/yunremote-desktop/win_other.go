@@ -9,6 +9,8 @@ import (
 
 func setConsole() {}
 
+func closeWindow() {}
+
 func openWindow(url string) error {
 	if _, err := exec.LookPath("xdg-open"); err == nil {
 		return exec.Command("xdg-open", url).Start()
