@@ -24,7 +24,11 @@ type UDPPeer struct {
 	pongCh chan []byte
 
 	closeOnce sync.Once
+	handoff   sync.Once
 	done      chan struct{}
+	loopExit  chan struct{}
+	loopOnce  sync.Once
+	handedOff bool
 	err       error
 }
 
@@ -39,11 +43,12 @@ func ListenUDP(addr string, session [8]byte) (*UDPPeer, error) {
 		return nil, fmt.Errorf("监听 UDP %s 失败: %w", addr, err)
 	}
 	p := &UDPPeer{
-		conn:    conn,
-		session: session,
-		onPeer:  make(chan struct{}),
-		pongCh:  make(chan []byte, 64),
-		done:    make(chan struct{}),
+		conn:     conn,
+		session:  session,
+		onPeer:   make(chan struct{}),
+		pongCh:   make(chan []byte, 64),
+		done:     make(chan struct{}),
+		loopExit: make(chan struct{}),
 	}
 	return p, nil
 }
@@ -97,14 +102,42 @@ func (p *UDPPeer) Kind() string { return "udp-direct" }
 func (p *UDPPeer) Close() error {
 	p.closeOnce.Do(func() {
 		close(p.done)
-		_ = p.conn.Close()
+		if !p.handedOff {
+			_ = p.conn.Close()
+		}
 	})
 	return nil
+}
+
+// Handoff 停掉读循环并把裸 socket 交出去（QUIC 要独占这个 socket 才能接管打洞端口）。
+//
+// 为什么要独占：打洞成功靠的是 NAT 表里那条五元组映射，只有沿用同一个 UDP 端口，
+// 对面发来的包才会被路由器认作「这条会话」。换个 socket 就等于重新打一次洞。
+func (p *UDPPeer) Handoff() (net.PacketConn, error) {
+	var err error
+	p.handoff.Do(func() {
+		p.handedOff = true
+		close(p.done) // 让读循环退出
+		select {
+		case <-p.loopExit:
+		case <-time.After(2 * time.Second):
+			err = fmt.Errorf("读循环没有及时退出，socket 可能仍在收包")
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	// 关键：读循环为了能及时退出，给 socket 设过读超时。交出去之前必须清掉，
+	// 否则 QUIC 一读就 timeout，握手包永远收不到（本机回环也复现）。
+	_ = p.conn.SetReadDeadline(time.Time{})
+	_ = p.conn.SetWriteDeadline(time.Time{})
+	return p.conn, nil
 }
 
 // Serve 起读循环；ctx 取消时退出。可以重复调用一次（内部只有一份循环）。
 func (p *UDPPeer) Serve(ctx context.Context) {
 	go func() {
+		defer p.loopOnce.Do(func() { close(p.loopExit) })
 		buf := make([]byte, 2048)
 		for {
 			select {

@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雲远程</title>
+<style>
+  :root{
+    --bg:#f3f5f9; --bg2:#e8ecf5;
+    --panel:rgba(255,255,255,.72); --panel2:rgba(255,255,255,.55);
+    --stroke:rgba(15,23,42,.08); --text:#0b1220; --muted:#5b6779;
+    --accent:#0a84ff; --accent2:#22d3ee; --ok:#26a269; --warn:#c47a00; --bad:#d33a3a;
+    --shadow:0 18px 50px rgba(15,23,42,.10), 0 1px 0 rgba(255,255,255,.7) inset;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#07090d; --bg2:#0d1219;
+      --panel:rgba(26,34,43,.62); --panel2:rgba(18,24,31,.55);
+      --stroke:rgba(255,255,255,.10); --text:#eef2f7; --muted:#8b98a9;
+      --accent:#0a84ff; --accent2:#3ddbf0; --ok:#34c759; --warn:#ffb020; --bad:#ff5a5a;
+      --shadow:0 20px 60px rgba(0,0,0,.55), 0 1px 0 rgba(255,255,255,.06) inset;
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    color:var(--text); background:
+      radial-gradient(900px 600px at 12% -10%, rgba(10,132,255,.18), transparent 60%),
+      radial-gradient(800px 600px at 100% 0%, rgba(34,211,238,.14), transparent 55%),
+      linear-gradient(160deg, var(--bg), var(--bg2));
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh; padding:22px; gap:18px;
+    display:grid; grid-template-columns:230px 1fr; grid-template-rows:1fr;
+  }
+  /* 侧栏 */
+  .side{
+    background:var(--panel); backdrop-filter:blur(30px) saturate(180%);
+    -webkit-backdrop-filter:blur(30px) saturate(180%);
+    border:1px solid var(--stroke); border-radius:22px; padding:18px 12px;
+    box-shadow:var(--shadow); display:flex; flex-direction:column; gap:6px;
+  }
+  .brand{display:flex; align-items:center; gap:10px; padding:6px 10px 16px}
+  .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,var(--accent),var(--accent2));
+        display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px;
+        box-shadow:0 8px 20px rgba(10,132,255,.35)}
+  .brand b{font-size:15px;letter-spacing:.3px}
+  .brand span{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+  .nav{display:flex;flex-direction:column;gap:4px}
+  .nav button{
+    all:unset; cursor:pointer; padding:10px 12px; border-radius:12px; font-size:13.5px;
+    color:var(--muted); display:flex; align-items:center; gap:10px;
+    transition:background .28s cubic-bezier(.32,.72,0,1), color .28s;
+  }
+  .nav button:hover{background:var(--panel2); color:var(--text)}
+  .nav button.on{background:linear-gradient(145deg, rgba(10,132,255,.16), rgba(34,211,238,.12));
+    color:var(--text); font-weight:600}
+  .nav .ico{width:18px;text-align:center;opacity:.9}
+  .side .foot{margin-top:auto;font-size:11px;color:var(--muted);padding:10px 12px;line-height:1.6}
+
+  /* 主区 */
+  main{min-width:0; display:flex; flex-direction:column; gap:16px; overflow:auto; padding-right:4px}
+  .head{display:flex; align-items:flex-end; justify-content:space-between; gap:12px; padding:2px 6px}
+  .head h1{font-size:23px;margin:0;letter-spacing:.4px}
+  .head p{margin:4px 0 0;color:var(--muted);font-size:12.5px}
+  .pill{font-size:11.5px;padding:6px 12px;border-radius:999px;border:1px solid var(--stroke);
+        background:var(--panel2); color:var(--muted); white-space:nowrap}
+  .pill.ok{color:var(--ok)} .pill.bad{color:var(--bad)} .pill.warn{color:var(--warn)}
+
+  .card{
+    background:var(--panel); backdrop-filter:blur(30px) saturate(180%);
+    -webkit-backdrop-filter:blur(30px) saturate(180%);
+    border:1px solid var(--stroke); border-radius:20px; padding:18px 20px; box-shadow:var(--shadow);
+  }
+  .card h2{font-size:13px;margin:0 0 14px;color:var(--muted);font-weight:600;letter-spacing:.6px;text-transform:uppercase}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  @media(max-width:920px){ .g2,.g3{grid-template-columns:1fr} body{grid-template-columns:1fr} .side{flex-direction:row;overflow:auto} }
+
+  .kv{display:flex;flex-direction:column;gap:6px}
+  .kv .k{font-size:11.5px;color:var(--muted)}
+  .kv .v{font-size:15px;font-weight:600;letter-spacing:.3px}
+  .code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;letter-spacing:1.5px;white-space:nowrap;
+        background:linear-gradient(145deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+
+  button.btn{
+    all:unset;cursor:pointer;padding:9px 16px;border-radius:12px;font-size:13px;font-weight:600;
+    background:linear-gradient(145deg,var(--accent),#0071e3);color:#fff;
+    box-shadow:0 8px 20px rgba(10,132,255,.28); transition:transform .28s cubic-bezier(.32,.72,0,1), filter .28s;
+    text-align:center;
+  }
+  button.btn:hover{filter:brightness(1.08)} button.btn:active{transform:scale(.97)}
+  button.ghost{all:unset;cursor:pointer;padding:9px 16px;border-radius:12px;font-size:13px;
+    border:1px solid var(--stroke);background:var(--panel2);color:var(--text);text-align:center}
+  button.ghost:hover{filter:brightness(1.05)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+
+  label.field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted)}
+  input[type=text],input[type=password],select{
+    font:inherit;font-size:13px;color:var(--text);background:var(--panel2);
+    border:1px solid var(--stroke);border-radius:11px;padding:9px 12px;outline:none;min-width:0;
+  }
+  input:focus{border-color:rgba(10,132,255,.55);box-shadow:0 0 0 3px rgba(10,132,255,.15)}
+  .switch{display:flex;align-items:center;gap:10px;font-size:13px}
+  .sw{width:44px;height:26px;border-radius:999px;background:rgba(120,130,145,.35);position:relative;cursor:pointer;transition:background .28s}
+  .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .28s cubic-bezier(.32,.72,0,1);box-shadow:0 2px 6px rgba(0,0,0,.25)}
+  .sw.on{background:linear-gradient(145deg,var(--accent),var(--accent2))}
+  .sw.on::after{transform:translateX(18px)}
+
+  ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+  ul.list li{display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:14px;
+    background:var(--panel2);border:1px solid var(--stroke);font-size:13px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+  .dot.ok{background:var(--ok);box-shadow:0 0 0 4px rgba(52,199,89,.16)}
+  .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+  .muted{color:var(--muted);font-size:12px}
+  .logs{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.8;
+        max-height:230px;overflow:auto;color:var(--muted);white-space:pre-wrap}
+  .hide{display:none!important}
+  .tag{font-size:10.5px;padding:3px 8px;border-radius:999px;background:rgba(10,132,255,.14);color:var(--accent)}
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand">
+    <div class="logo">雲</div>
+    <div><b>雲远程</b><span id="ver">—</span></div>
+  </div>
+  <nav class="nav" id="nav">
+    <button data-tab="home" class="on"><span class="ico">◎</span>概览</button>
+    <button data-tab="lan"><span class="ico">⌂</span>内网</button>
+    <button data-tab="devices"><span class="ico">▤</span>设备</button>
+    <button data-tab="remote"><span class="ico">▣</span>远控</button>
+    <button data-tab="diag"><span class="ico">✚</span>体检</button>
+    <button data-tab="settings"><span class="ico">⚙</span>设置</button>
+  </nav>
+  <div class="foot">识别码是这台机器的身份证<br>换网络、换 IP 都不会变</div>
+</aside>
+
+<main>
+  <div class="head">
+    <div><h1 id="title">概览</h1><p id="sub">正在读取状态…</p></div>
+    <div class="row">
+      <span class="pill" id="hubPill">服务器 · —</span>
+      <span class="pill" id="kindPill">通道 · —</span>
+    </div>
+  </div>
+
+  <!-- 概览 -->
+  <section data-view="home">
+    <div class="grid g3">
+      <div class="card">
+        <h2>本机识别码</h2>
+        <div class="code" id="code">—</div>
+        <div class="muted" id="name" style="margin-top:8px">—</div>
+      </div>
+      <div class="card">
+        <h2>通道</h2>
+        <div class="kv"><span class="k">当前线路</span><span class="v" id="kindText">未连接</span></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn" id="btnConnect">建立通道</button>
+          <button class="ghost" id="btnDiagQuick">体检</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>会合服务器</h2>
+        <div class="kv"><span class="k">地址</span><span class="v" id="hubAddr" style="font-size:12px;word-break:break-all;line-height:1.35">—</span></div>
+        <div class="kv" style="margin-top:8px"><span class="k">状态</span><span class="v" id="hubText" style="font-size:13px">—</span></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>最近动态</h2>
+      <div class="logs" id="logs">—</div>
+    </div>
+  </section>
+
+  <!-- 内网 -->
+  <section data-view="lan" class="hide">
+    <div class="card">
+      <h2>接入家里内网</h2>
+      <p class="muted" style="margin:0 0 14px">
+        打开后本机会有一个 SOCKS5 代理，浏览器、下载器、播放器把代理指到它，
+        访问 <b>192.168.0.x</b> 就等于坐在家里上网。全部用户态，不需要管理员权限，也不装虚拟网卡。
+      </p>
+      <div class="row">
+        <div class="switch"><div class="sw" id="swSocks"></div><span>启用 SOCKS5 代理</span></div>
+        <label class="field" style="flex:1;min-width:180px">监听地址
+          <input type="text" id="socksAddr" placeholder="127.0.0.1:1080">
+        </label>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>端口转发</h2>
+      <ul class="list" id="fwdList"></ul>
+      <div class="row" style="margin-top:14px">
+        <input type="text" id="fwdListen" placeholder="本机端口 127.0.0.1:15666" style="width:200px">
+        <input type="text" id="fwdTarget" placeholder="家里目标 192.168.0.21:5666" style="width:220px">
+        <button class="ghost" id="btnAddFwd">添加</button>
+      </div>
+      <p class="muted" style="margin:12px 0 0">改完记得点下面的保存，转发会立刻生效。</p>
+      <div class="row" style="margin-top:12px"><button class="btn" id="btnSaveLan">保存并应用</button></div>
+    </div>
+  </section>
+
+  <!-- 设备 -->
+  <section data-view="devices" class="hide">
+    <div class="card">
+      <h2>设备簿</h2>
+      <ul class="list" id="devList"><li><span class="dot"></span>正在读取…</li></ul>
+      <div class="row" style="margin-top:14px"><button class="ghost" id="btnRefreshDev">刷新</button></div>
+    </div>
+  </section>
+
+  <!-- 远控 -->
+  <section data-view="remote" class="hide">
+    <div class="card">
+      <h2>远程控制</h2>
+      <p class="muted" style="margin:0 0 14px">
+        远控复用成熟引擎（RustDesk），本机只负责把它按我们的服务器参数拉起来：
+        被控端装好客户端后，别人用 ID + 密码就能接管这台电脑的画面和键鼠。
+      </p>
+      <div class="row">
+        <button class="btn" id="btnRemote">启动远控客户端</button>
+        <span class="muted" id="remoteNote"></span>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>本机作为被控</h2>
+      <p class="muted" style="margin:0 0 14px">
+        「待命」打开后，别的设备可以连进这台机器所在的内网，也可以让远控客户端通过我们的服务器会合。
+      </p>
+      <div class="switch"><div class="sw" id="swServe"></div><span>允许别人连进来（待命）</span></div>
+    </div>
+  </section>
+
+  <!-- 体检 -->
+  <section data-view="diag" class="hide">
+    <div class="card">
+      <h2>体检</h2>
+      <ul class="list" id="diagList"><li><span class="dot"></span>点下面按钮跑一次</li></ul>
+      <div class="row" style="margin-top:14px"><button class="btn" id="btnDiag">开始体检</button></div>
+    </div>
+  </section>
+
+  <!-- 设置 -->
+  <section data-view="settings" class="hide">
+    <div class="card">
+      <h2>连接设置</h2>
+      <div class="grid g2">
+        <label class="field">会合服务器
+          <input type="text" id="setHub" placeholder="http://192.168.0.21:8088">
+        </label>
+        <label class="field">面板令牌
+          <input type="password" id="setToken" placeholder="服务器上 config.json 里的 token">
+        </label>
+        <label class="field">本机名称
+          <input type="text" id="setName" placeholder="这台电脑叫什么">
+        </label>
+        <label class="field">对方识别码（要连的那台，留空=连自己）
+          <input type="text" id="setPeer" placeholder="例如 548 268 218-3">
+        </label>
+        <label class="field">待命 UDP 端口
+          <input type="text" id="setUDP" placeholder=":43000">
+        </label>
+      </div>
+      <div class="row" style="margin-top:16px">
+        <button class="btn" id="btnSave">保存</button>
+        <button class="ghost" id="btnUpdate">检查更新</button>
+        <button class="ghost" id="btnWindow">重开窗口</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>关于</h2>
+      <p class="muted" style="margin:0">
+        雲远程 <span id="ver2">—</span> · 开源 AGPL-3.0 ·
+        穿透与远控复用成熟方案（RustDesk / QUIC），自有部分是身份、通道与界面。
+      </p>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  const $ = s => document.querySelector(s);
+  const state = { cfg:{}, devices:[] };
+  let sockOn=false, serveOn=false;
+
+  async function api(path, opt){
+    const r = await fetch(path, Object.assign({headers:{'Content-Type':'application/json'}}, opt||{}));
+    try { return await r.json(); } catch(e){ return {}; }
+  }
+  const KIND = {'udp-direct':'UDP 直连 · 打洞成功','tcp-relay':'TCP 中继 · 服务器转发'};
+
+  function pill(el, text, cls){ el.textContent = text; el.className = 'pill ' + (cls||''); }
+
+  async function refresh(){
+    const s = await api('/api/state');
+    state.cfg = s.config || {};
+    $('#ver').textContent = 'v' + (s.version||'');
+    $('#ver2').textContent = 'v' + (s.version||'');
+    $('#code').textContent = s.code ? s.code.replace(/^(\d{3})(\d{3})(\d{3})(\d)$/,'$1 $2 $3-$4') : '—';
+    $('#sub').textContent = (state.cfg.device_name||'') + ' · ' + (s.platform==='windows'?'Windows':'Linux') + ' · 识别码就是这台机器';
+    $('#name').textContent = (state.cfg.device_name||'') + ' · ' + (s.platform==='windows'?'Windows':'Linux');
+    $('#hubAddr').textContent = state.cfg.hub || '—';
+    $('#kindText').textContent = KIND[s.kind] || '未连接';
+    pill($('#hubPill'), '服务器 · ' + (s.hub_ok?'在线':'离线'), s.hub_ok?'ok':'bad');
+    pill($('#kindPill'), '通道 · ' + (s.kind? (s.kind==='udp-direct'?'直连':'中继') : '未连'), s.kind?'ok':'');
+    $('#hubText').textContent = s.hub_ok ? ('版本 ' + (s.hub.version||'') + ' · 已运行 ' + (s.hub.uptime||'')) : (s.hub_error||'连不上');
+    $('#logs').textContent = (s.logs||[]).slice(-40).join('\n') || '（还没有记录）';
+
+    sockOn = !!(s.config && s.config.socks_on); serveOn = !!(s.config && s.config.serve_on);
+    $('#swSocks').className = 'sw' + (sockOn?' on':''); $('#swServe').className = 'sw' + (serveOn?' on':'');
+    $('#socksAddr').value = state.cfg.socks_addr || '127.0.0.1:1080';
+    $('#setHub').value = state.cfg.hub || ''; $('#setToken').value = state.cfg.token || '';
+    $('#setName').value = state.cfg.device_name || ''; $('#setUDP').value = state.cfg.udp_addr || ':43000';
+    $('#setPeer').value = state.cfg.peer_code || '';
+    renderFwd();
+  }
+
+  function renderFwd(){
+    const ul = $('#fwdList'); ul.innerHTML='';
+    const list = (state.cfg.forwards||[]);
+    if(!list.length){ ul.innerHTML = '<li><span class="dot"></span>还没有端口转发</li>'; return; }
+    list.forEach((f,i)=>{
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="dot ' + (f.enabled?'ok':'') + '"></span>' +
+        '<div style="flex:1"><div>' + (f.label? f.label+' · ':'') + f.listen + ' → ' + f.target + '</div>' +
+        '<div class="muted">' + (f.enabled?'已启用':'未启用') + '</div></div>';
+      const sw = document.createElement('div'); sw.className='sw'+(f.enabled?' on':'');
+      sw.onclick = ()=>{ f.enabled=!f.enabled; renderFwd(); };
+      const del = document.createElement('button'); del.className='ghost'; del.textContent='删除';
+      del.onclick = ()=>{ state.cfg.forwards.splice(i,1); renderFwd(); };
+      li.appendChild(sw); li.appendChild(del); ul.appendChild(li);
+    });
+  }
+
+  async function saveConfig(patch){
+    const cfg = Object.assign({}, state.cfg, patch||{});
+    const s = await api('/api/settings', {method:'POST', body:JSON.stringify(cfg)});
+    state.cfg = (s.config||cfg); sockOn = !!s.serve_on; 
+    await refresh();
+  }
+
+  // 导航
+  const titles = {home:['概览','一眼看清这台机器的状态'],lan:['内网','把家里的网络搬到手边'],devices:['设备','哪些设备已经绑定'],
+                  remote:['远控','接管另一台电脑的画面'],diag:['体检','卡在哪一环，一条条看'],settings:['设置','连接参数']};
+  document.querySelectorAll('#nav button').forEach(b=>{
+    b.onclick = ()=>{
+      document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
+      b.classList.add('on');
+      const tab=b.dataset.tab;
+      document.querySelectorAll('section[data-view]').forEach(s=>s.classList.toggle('hide', s.dataset.view!==tab));
+      $('#title').textContent = titles[tab][0]; $('#sub').textContent = titles[tab][1];
+      if(tab==='devices') loadDevices();
+    };
+  });
+
+  async function loadDevices(){
+    const r = await api('/api/devices');
+    const ul = $('#devList'); ul.innerHTML='';
+    if(!r.ok){ ul.innerHTML = '<li><span class="dot bad"></span>读不到设备簿：' + (r.error||'') + '</li>'; return; }
+    (r.devices||[]).forEach(d=>{
+      const li=document.createElement('li');
+      const self = d.id === r.self;
+      li.innerHTML = '<span class="dot ' + (self?'ok':'') + '"></span><div style="flex:1"><div>' +
+        (d.name||'未命名') + (self?' <span class="tag">本机</span>':'') + '</div><div class="muted">' +
+        (d.id||'') + ' · ' + (d.platform||'') + ' · ' + (d.last_seen? new Date(d.last_seen).toLocaleString():'—') + '</div></div>';
+      ul.appendChild(li);
+    });
+    if(!(r.devices||[]).length) ul.innerHTML='<li><span class="dot"></span>设备簿还是空的</li>';
+  }
+
+  $('#btnConnect').onclick = async ()=>{
+    $('#kindText').textContent='正在建立通道…';
+    const r = await api('/api/connect',{method:'POST'});
+    if(!r.ok){ $('#kindText').textContent='连不上：' + (r.error||''); }
+    else { $('#kindText').textContent = KIND[r.kind] + ' · ' + r.elapsed_ms + 'ms'; }
+    setTimeout(refresh, 400);
+  };
+
+  $('#swSocks').onclick = async ()=>{ sockOn=!sockOn; $('#swSocks').className='sw'+(sockOn?' on':''); await saveConfig({socks_on:sockOn}); };
+  $('#swServe').onclick = async ()=>{ serveOn=!serveOn; $('#swServe').className='sw'+(serveOn?' on':''); await saveConfig({serve_on:serveOn}); };
+  $('#btnSaveLan').onclick = async ()=>{ await saveConfig({socks_addr:$('#socksAddr').value.trim()}); };
+  $('#btnAddFwd').onclick = ()=>{
+    const listen=$('#fwdListen').value.trim(), target=$('#fwdTarget').value.trim();
+    if(!listen||!target) return;
+    state.cfg.forwards = state.cfg.forwards||[];
+    state.cfg.forwards.push({listen,target,enabled:true});
+    $('#fwdListen').value=''; $('#fwdTarget').value=''; renderFwd();
+  };
+  $('#btnRefreshDev').onclick = loadDevices;
+
+  async function runDiag(){
+    const ul=$('#diagList'); ul.innerHTML='<li><span class="dot warn"></span>正在体检，可能要十几秒…</li>';
+    const list = await api('/api/diag',{method:'POST'});
+    ul.innerHTML='';
+    (list||[]).forEach(c=>{
+      const li=document.createElement('li');
+      const cls = c.level==='ok'?'ok':(c.level==='warn'?'warn':'bad');
+      li.innerHTML='<span class="dot '+cls+'"></span><div style="flex:1"><div>'+c.name+'</div><div class="muted">'+c.detail+'</div></div>';
+      ul.appendChild(li);
+    });
+  }
+  $('#btnDiag').onclick = runDiag;
+  $('#btnDiagQuick').onclick = ()=>{ document.querySelector('#nav button[data-tab="diag"]').click(); runDiag(); };
+
+  $('#btnSave').onclick = async ()=>{
+    await saveConfig({hub:$('#setHub').value.trim(), token:$('#setToken').value.trim(),
+                      device_name:$('#setName').value.trim(), udp_addr:$('#setUDP').value.trim(),
+                      peer_code:$('#setPeer').value.trim()});
+  };
+  $('#btnUpdate').onclick = async ()=>{
+    const r = await api('/api/update',{method:'POST'});
+    if(!r.ok) return alert('检查更新失败：' + (r.error||''));
+    alert(r.info.newer ? ('有新版本 ' + r.info.latest + '，去下载：' + r.info.url) : ('已是最新版本 v' + r.info.current));
+  };
+  $('#btnWindow').onclick = ()=> api('/api/window',{method:'POST'});
+  $('#btnRemote').onclick = async ()=>{
+    const r = await api('/api/remote/launch',{method:'POST'});
+    $('#remoteNote').textContent = r.ok ? '已启动' : ('启动失败：' + (r.error||''));
+  };
+
+  refresh();
+  setInterval(()=>{ if(!document.hidden) refresh(); }, 5000);
+})();
+</script>
+</body>
+</html>

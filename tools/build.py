@@ -44,6 +44,22 @@ PACKAGES = {
             "arm64": ("linux", "arm64", "yunremote-peer-linux-arm64"),
         },
     },
+    "desktop": {
+        "dir": ROOT / "app",
+        "pkg": "./cmd/yunremote-desktop",
+        "targets": {
+            "windows": ("windows", "amd64", "yunremote-desktop.exe"),
+        },
+    },
+    "node": {
+        "dir": ROOT / "app",
+        "pkg": "./cmd/yunremote-node",
+        "targets": {
+            "linux": ("linux", "amd64", "yunremote-node-linux-amd64"),
+            "windows": ("windows", "amd64", "yunremote-node.exe"),
+            "arm64": ("linux", "arm64", "yunremote-node-linux-arm64"),
+        },
+    },
 }
 
 

@@ -1,12 +1,12 @@
 ; 雲远程 Windows 安装包脚本（Inno Setup 6，全中文）
-; 编译: python tools/build_installer.py   或   ISCC.exe /DMyAppVersion=0.4.0 installer\installer.iss
+; 编译: python tools/build_installer.py   或   ISCC.exe /DMyAppVersion=0.5.0 installer\installer.iss
 ;
 ; 中文语言包：官方安装包不自带 ChineseSimplified.isl，本仓库自带 installer\ChineseSimplified.isl
 ; （取自 jrsoftware/issrc 的 Files/Languages/ChineseSimplified.isl，sha d0d44258f51aa3127fc0d1167a7c8be328a9bdcf）。
 ; 不要改成 compiler:Languages\ChineseSimplified.isl，那台机器上通常没有这个文件。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.4.0"
+  #define MyAppVersion "0.5.0"
 #endif
 
 #define MyAppName "雲远程"
@@ -51,6 +51,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Name: "{app}\server"
 
 [Files]
+Source: "..\dist\yunremote-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\yunremote-node.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-id.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-hub.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-peer.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -59,19 +61,23 @@ Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "..\LICENCE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\04-身份模块.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\05-通道.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\docs\06-客户端与内网.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
 [Icons]
 ; 直接指向 exe，不再套 cmd：批处理在中文 Windows 上极易被代码页搞乱，而且控制台标题是英文
+Name: "{group}\雲远程"; Filename: "{app}\yunremote-desktop.exe"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "雲远程 主程序（被控 + 主控 + 内网）"
 Name: "{group}\雲远程 身份工具"; Filename: "{app}\yunremote-id.exe"; Parameters: "show --wait"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "查看本机识别码与公钥"
 Name: "{group}\雲远程 服务端面板"; Filename: "{app}\yunremote-hub.exe"; Parameters: "--open"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}\server"; Comment: "启动本机管理面板并打开浏览器"
 Name: "{group}\身份模块说明"; Filename: "{app}\docs\04-身份模块.md"
 Name: "{group}\通道模块说明"; Filename: "{app}\docs\05-通道.md"
+Name: "{group}\客户端与内网说明"; Filename: "{app}\docs\06-客户端与内网.md"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\雲远程"; Filename: "{app}\yunremote-desktop.exe"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "雲远程 主程序"; Tasks: desktopicon
 Name: "{autodesktop}\雲远程 身份工具"; Filename: "{app}\yunremote-id.exe"; Parameters: "show --wait"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}"; Comment: "查看本机识别码与公钥"; Tasks: desktopicon
 Name: "{autodesktop}\雲远程 服务端面板"; Filename: "{app}\yunremote-hub.exe"; Parameters: "--open"; IconFilename: "{app}\icon.ico"; WorkingDir: "{app}\server"; Comment: "启动本机管理面板并打开浏览器"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\yunremote-id.exe"; Parameters: "show --wait"; Description: "立即查看本机识别码"; Flags: postinstall nowait
+Filename: "{app}\yunremote-desktop.exe"; Description: "立即启动雲远程"; Flags: postinstall nowait
 
 [UninstallDelete]
 ; 故意不删 %LOCALAPPDATA%\YunRemote\identity.dat
