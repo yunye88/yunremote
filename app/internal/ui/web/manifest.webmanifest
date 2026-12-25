@@ -1,0 +1,14 @@
+{
+  "name": "雲远程",
+  "short_name": "雲远程",
+  "description": "自建内网穿透与远程控制",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#eef1f7",
+  "theme_color": "#0a7cff",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

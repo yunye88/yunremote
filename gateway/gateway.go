@@ -114,8 +114,17 @@ func writeMsg(w io.Writer, s string) {
 	_, _ = w.Write(append(l[:], s...))
 }
 
+// Extra 非「连内网」类的流（远控画面、输入、以后的文件传输等）的接管钩子。
+// 返回 true 表示这条流已经交给它，gateway 不再关闭它。
+type Extra func(cmd byte, st io.ReadWriteCloser) bool
+
 // Serve 服务端：在一条通道上不停接收对方开来的流，在内网里替它连。
 func Serve(ctx context.Context, tun *channel.Tunnel, pol Policy, log func(string, ...any)) {
+	ServeWith(ctx, tun, pol, nil, log)
+}
+
+// ServeWith 同 Serve，但把不认识命令字的流交给 extra 处理。
+func ServeWith(ctx context.Context, tun *channel.Tunnel, pol Policy, extra Extra, log func(string, ...any)) {
 	if log == nil {
 		log = func(string, ...any) {}
 	}
@@ -125,21 +134,43 @@ func Serve(ctx context.Context, tun *channel.Tunnel, pol Policy, log func(string
 			log("通道关闭：%v", err)
 			return
 		}
-		go handleStream(ctx, st, pol, log)
+		go dispatch(ctx, st, pol, extra, log)
 	}
 }
 
-func handleStream(ctx context.Context, st io.ReadWriteCloser, pol Policy, log func(string, ...any)) {
-	defer st.Close()
+// dispatch 先看前两个字节（版本 + 命令），再决定这条流归谁。
+func dispatch(ctx context.Context, st io.ReadWriteCloser, pol Policy, extra Extra, log func(string, ...any)) {
 	_ = setDeadline(st, 15*time.Second)
-	hdr := make([]byte, 4)
+	hdr := make([]byte, 2)
+	if _, err := io.ReadFull(st, hdr); err != nil {
+		_ = st.Close()
+		return
+	}
+	if hdr[0] != protoVer {
+		_ = st.Close()
+		return
+	}
+	if hdr[1] == cmdConnect {
+		connectBody(st, pol, log)
+		return
+	}
+	if extra != nil {
+		// 远控画面流是长连接，先摘掉握手超时再交出去
+		_ = setDeadline(st, 0)
+		if extra(hdr[1], st) {
+			return // 由它负责关
+		}
+	}
+	_ = st.Close()
+}
+
+func connectBody(st io.ReadWriteCloser, pol Policy, log func(string, ...any)) {
+	defer st.Close()
+	hdr := make([]byte, 2)
 	if _, err := io.ReadFull(st, hdr); err != nil {
 		return
 	}
-	if hdr[0] != protoVer || hdr[1] != cmdConnect {
-		return
-	}
-	n := binary.BigEndian.Uint16(hdr[2:4])
+	n := binary.BigEndian.Uint16(hdr[0:2])
 	buf := make([]byte, n)
 	if _, err := io.ReadFull(st, buf); err != nil {
 		return

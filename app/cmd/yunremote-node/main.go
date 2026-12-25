@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 
+	"yunremote/app/internal/camera"
 	"yunremote/app/internal/core"
 	"yunremote/gateway"
 )
@@ -96,6 +97,15 @@ func serve(args []string) {
 	defer stop()
 	logf := func(f string, a ...any) { fmt.Printf("[%s] %s\n", nowClock(), fmt.Sprintf(f, a...)) }
 	fmt.Printf("雲远程节点（被控端）· %s\n识别码 %s\n会合服务器 %s\n", core.Version, code, cfg.Hub)
+
+	// 摄像头录像：配了才起，没配不影响待命
+	for _, c := range cfg.Cameras {
+		if !c.Enabled || strings.TrimSpace(c.URL) == "" {
+			continue
+		}
+		rec := camera.New(camera.Config{Name: c.Name, URL: c.URL, Dir: c.Dir, SegmentSec: c.SegmentSec}, logf)
+		go rec.Run(ctx)
+	}
 
 	if err := core.NewServer(cfg, code, logf).Run(ctx); err != nil && ctx.Err() == nil {
 		fmt.Println("被控端退出：", err)

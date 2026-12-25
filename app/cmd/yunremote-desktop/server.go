@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 	"yunremote/app/internal/core"
 	"yunremote/app/internal/ui"
 	"yunremote/gateway"
+	"yunremote/rd"
 )
 
 // App 桌面端的内存状态：配置、身份、后台任务，以及给界面看的一切。
@@ -79,6 +81,7 @@ func (a *App) applyServe(ctx context.Context, cfg core.Config, on bool) {
 	if a.serveCancel != nil {
 		a.serveCancel()
 		a.serveCancel = nil
+		settle()
 	}
 	a.serveOn = false
 	if !on {
@@ -100,6 +103,7 @@ func (a *App) applySocks(ctx context.Context, cfg core.Config, on bool) {
 	if a.socksCancel != nil {
 		a.socksCancel()
 		a.socksCancel = nil
+		settle()
 	}
 	a.socksOn = false
 	if !on {
@@ -123,6 +127,7 @@ func (a *App) applyForwards(ctx context.Context, cfg core.Config) {
 	}
 	a.fwdCancels = nil
 	a.mu.Unlock()
+	settle()
 
 	gw := core.NewGateway(cfg, a.dev.Code, a.logf)
 	for _, f := range cfg.Forwards {
@@ -158,6 +163,7 @@ func (a *App) Routes() http.Handler {
 		}
 		in.DeviceName = strings.TrimSpace(in.DeviceName)
 		a.mu.Lock()
+		prev := a.cfg
 		a.cfg = in
 		a.mu.Unlock()
 		if err := in.Save(); err != nil {
@@ -166,9 +172,18 @@ func (a *App) Routes() http.Handler {
 		}
 		a.client = core.NewClient(in.Hub, in.Token, in.DialCode(a.dev.Code), a.logf)
 		ctx := context.Background()
-		a.applyServe(ctx, in, in.ServeOn)
-		a.applySocks(ctx, in, in.SocksOn)
-		a.applyForwards(ctx, in)
+		// 只重启变了的部件：保存一次设置就把代理、转发全掐了太粗暴
+		if prev.ServeOn != in.ServeOn || prev.UDPAddr != in.UDPAddr || prev.PeerCode != in.PeerCode ||
+			prev.RdOn != in.RdOn || prev.RdInput != in.RdInput || prev.RdWidth != in.RdWidth ||
+			prev.RdFPS != in.RdFPS || prev.RdQuality != in.RdQuality || !sameJSON(prev.Allow, in.Allow) {
+			a.applyServe(ctx, in, in.ServeOn)
+		}
+		if prev.SocksOn != in.SocksOn || prev.SocksAddr != in.SocksAddr {
+			a.applySocks(ctx, in, in.SocksOn)
+		}
+		if !sameJSON(prev.Forwards, in.Forwards) {
+			a.applyForwards(ctx, in)
+		}
 		a.logf("设置已保存")
 		a.writeState(w)
 	})
@@ -252,8 +267,101 @@ func (a *App) Routes() http.Handler {
 		writeJSON(w, 200, logs)
 	})
 
+	// 手机「添加到主屏」用的清单，MIME 得对，不能靠 FileServer 猜
+	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		raw, err := ui.FS.Open("manifest.webmanifest")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer raw.Close()
+		w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+		_, _ = io.Copy(w, raw)
+	})
+
 	mux.Handle("/", http.FileServer(http.FS(ui.FS)))
-	return mux
+
+	a.registerRD(mux)
+	a.registerCam(mux)
+	return a.gateLAN(mux)
+}
+
+// gateLAN 手机/别的设备从局域网进来时要求访问码；本机（127.0.0.1）永远直通。
+// 只在本机用的人感觉不到这层，打开「允许手机访问」才需要输六位数。
+func (a *App) gateLAN(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isLoopback(r.RemoteAddr) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		a.mu.Lock()
+		cfg := a.cfg
+		a.mu.Unlock()
+		if !cfg.LanOn {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, accessPage("这台电脑没打开「允许手机访问」。<br>请在桌面端「设置」里打开后重试。"))
+			return
+		}
+		code := strings.TrimSpace(cfg.AccessCode)
+		if code == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if v := r.URL.Query().Get("k"); v == code {
+			http.SetCookie(w, &http.Cookie{Name: "yrk", Value: code, Path: "/", MaxAge: 30 * 24 * 3600, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+			// 带着 k 的那次请求直接放行，省一次跳转
+			next.ServeHTTP(w, r)
+			return
+		}
+		if c, err := r.Cookie("yrk"); err == nil && c.Value == code {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, accessPage("请输入桌面端「设置 → 手机访问」里显示的六位访问码。"))
+	})
+}
+
+func isLoopback(remote string) bool {
+	host := remote
+	if h, _, err := net.SplitHostPort(remote); err == nil {
+		host = h
+	}
+	return host == "127.0.0.1" || host == "::1" || host == "localhost"
+}
+
+// accessPage 一个极简输入页，苹果风留白，输对了写 cookie 再跳回首页。
+func accessPage(msg string) string {
+	return `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>雲远程 · 需要访问码</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 -apple-system,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+background:radial-gradient(120% 120% at 20% 0%,#eaf1ff 0%,#f6f7fb 45%,#eef0f5 100%);color:#11131a;padding:24px}
+@media (prefers-color-scheme:dark){body{background:radial-gradient(120% 120% at 20% 0%,#1b2233 0%,#0f1218 55%,#0b0d12 100%);color:#f2f4f8}}
+.card{width:min(420px,100%);padding:28px;border-radius:24px;background:rgba(255,255,255,.72);backdrop-filter:blur(24px) saturate(180%);
+box-shadow:0 20px 60px rgba(20,30,60,.16),inset 0 1px 0 rgba(255,255,255,.6);border:1px solid rgba(255,255,255,.6)}
+@media (prefers-color-scheme:dark){.card{background:rgba(28,32,42,.66);border-color:rgba(255,255,255,.08);box-shadow:0 20px 60px rgba(0,0,0,.5)}}
+h1{font-size:21px;margin:0 0 6px;letter-spacing:-.2px}
+p{color:#5b6270;margin:0 0 18px;font-size:14px}
+@media (prefers-color-scheme:dark){p{color:#9aa3b2}}
+input{width:100%;box-sizing:border-box;font:600 28px/1 -apple-system,"SF Mono",monospace;letter-spacing:8px;text-align:center;
+padding:16px;border-radius:16px;border:1px solid rgba(120,130,150,.3);background:rgba(255,255,255,.7);color:inherit;outline:none}
+@media (prefers-color-scheme:dark){input{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12)}}
+input:focus{border-color:#0a84ff;box-shadow:0 0 0 4px rgba(10,132,255,.18)}
+button{margin-top:14px;width:100%;padding:14px;border:0;border-radius:16px;font-size:16px;font-weight:600;color:#fff;
+background:linear-gradient(180deg,#3b9bff,#0a6bff);box-shadow:0 10px 24px rgba(10,107,255,.32)}
+</style>
+<div class=card>
+<h1>雲远程</h1>
+<p>` + msg + `</p>
+<form method=get onsubmit="location='/?k='+encodeURIComponent(this.code.value.trim());return false">
+<input name=code inputmode=numeric autocomplete=one-time-code maxlength=6 placeholder="——————" autofocus>
+<button>进入</button>
+</form>
+</div></html>`
 }
 
 func (a *App) writeState(w http.ResponseWriter) {
@@ -292,7 +400,38 @@ func (a *App) writeState(w http.ResponseWriter) {
 		"hub_error":  errString(err),
 		"hub":        st,
 		"logs":       logs,
+		"lan_url":    lanURL(cfg, "127.0.0.1"+portSuffix, cfg.LanOn),
+		"rd_input_ok": rd.InputAllowed(),
 	})
+}
+
+// lanURL 拼手机能打开的本机地址；允许外部访问时用本机内网 IP。
+func lanURL(cfg core.Config, local string, lanOn bool) string {
+	if !lanOn {
+		return ""
+	}
+	ip := outboundIP()
+	if ip == "" {
+		return ""
+	}
+	_, port, err := net.SplitHostPort(local)
+	if err != nil {
+		port = "8899"
+	}
+	return "http://" + net.JoinHostPort(ip, port) + "/?k=" + cfg.AccessCode
+}
+
+// outboundIP 找一个私有网段的本机 IPv4（不走真正发包，UDP dial 只为拿路由结果）。
+func outboundIP() string {
+	conn, err := net.Dial("udp", "8.8.8.8:80")
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	if a, ok := conn.LocalAddr().(*net.UDPAddr); ok {
+		return a.IP.String()
+	}
+	return ""
 }
 
 func errString(err error) string {
@@ -301,6 +440,19 @@ func errString(err error) string {
 	}
 	return err.Error()
 }
+
+// sameJSON 比两段配置是否等价，用来判断某个部件要不要重启。
+func sameJSON(a, b any) bool {
+	x, err1 := json.Marshal(a)
+	y, err2 := json.Marshal(b)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return string(x) == string(y)
+}
+
+// settle 监听器是异步关闭的，掐完立刻重开必然撞端口，给它一点时间落地。
+func settle() { time.Sleep(300 * time.Millisecond) }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

@@ -29,8 +29,14 @@ func main() {
 	flag.Parse()
 
 	portSuffix = fmt.Sprintf(":%d", *port)
-	addr := "127.0.0.1" + portSuffix
-	url := "http://" + addr + "/"
+
+	// 打开「允许手机访问」时监听所有网卡，否则只给本机用（更安全）
+	host := "127.0.0.1"
+	if pre, err := core.Load(); err == nil && pre.LanOn {
+		host = "0.0.0.0"
+	}
+	addr := host + portSuffix
+	url := "http://127.0.0.1" + portSuffix + "/"
 
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

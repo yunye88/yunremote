@@ -76,6 +76,10 @@ func newRelayRegistry() *relayRegistry {
 }
 
 // pair 登记一条中继连接；如果配对成功返回要接起来的另一条连接。
+//
+// 关键：槽里躺着的那条连接可能早就断了（对端进程被关掉/重启，TCP 已是 EOF），
+// 直接拿它跟新来的人配对，双方握手会一直挂着直到超时，界面上就是「连接中…」不动。
+// 所以配对前先做一次毫秒级探活，死的直接丢掉继续等。
 func (rr *relayRegistry) pair(session, role string, conn net.Conn) net.Conn {
 	rr.mu.Lock()
 	defer rr.mu.Unlock()
@@ -103,9 +107,40 @@ func (rr *relayRegistry) pair(session, role string, conn net.Conn) net.Conn {
 		slot.connect = conn
 	}
 	if other != nil {
+		if !connAlive(other) {
+			// 对面那条已经死了：清掉它，自己留在槽里等下一个真人
+			if role == "listen" {
+				slot.connect = nil
+			} else {
+				slot.listen = nil
+			}
+			if slot.listen == nil && slot.connect == nil {
+				delete(rr.slots, session)
+			}
+			return nil
+		}
 		delete(rr.slots, session)
 	}
 	return other
+}
+
+// connAlive 用「短到不会误伤数据的读超时」判断一条 TCP 是否还活着。
+// 握手前两端都不会发数据，所以这条探测不会吃掉有效字节；活着的连接读超时，死的立刻 EOF。
+func connAlive(c net.Conn) bool {
+	if c == nil {
+		return false
+	}
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Millisecond))
+	var b [1]byte
+	n, err := c.Read(b[:])
+	_ = c.SetReadDeadline(time.Time{})
+	if n > 0 {
+		return true // 居然有数据在等，按活着处理
+	}
+	if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		return true
+	}
+	return false
 }
 
 // pipe 双向搬运，任意一侧断开就两边都关。

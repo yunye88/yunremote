@@ -13,6 +13,9 @@ Environment=XDG_CONFIG_HOME=/home/yun/.config
 ExecStart=/opt/yunremote/bin/yunremote-node serve
 Restart=always
 RestartSec=3
+# 录像文件要让面板（yunremote 用户）读得到：同组可读
+UMask=0007
+SupplementaryGroups=Users
 # 静默运行：日志进 journal，平时不看也没关系
 StandardOutput=journal
 StandardError=journal
