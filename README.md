@@ -9,7 +9,7 @@
 
 ## 安装（Windows 预览版）
 
-下载 [`YunRemote-Setup-0.7.0.exe`](https://github.com/yunye88/yunremote/releases/download/v0.7.0/YunRemote-Setup-0.7.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-0.8.0.exe`](https://github.com/yunye88/yunremote/releases/download/v0.8.0/YunRemote-Setup-0.8.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个入口：**雲远程**。原来并排的三个图标已经收进一个程序里 ——
 
@@ -34,13 +34,17 @@
 | 通道 M2 | UDP 打洞直连 + TCP 中继兜底，数据面 QUIC（加密、可靠、多路复用），见 `docs/05-通道.md` |
 | 内网 M3 | SOCKS5 代理 + 端口转发，用户态，不装虚拟网卡、不要管理员，见 `docs/06-客户端与内网.md` |
 | 远控 M4 | **自研**画面 + 输入：被控端 GDI 截屏 → 缩放 → JPEG 顺着同一条 QUIC 通道推给主控端，主控端把鼠标键盘事件回送注入；界面里直接看画面、直接点，见 `docs/07-远控.md` |
+| 文件 M10 | 在对端机器上翻目录、下载、上传：走同一条通道，`xfer` 模块自己守边界（只许在用户目录与各磁盘内，系统目录拒绝写入），上传先写 `.yrtmp` 再改名，见 `docs/09-文件传输.md` |
+| 剪贴板 M11 | 纯文本互传（单次 1 MB），`clip` 模块用 user32 老接口直接读写，见 `docs/10-剪贴板.md` |
+| 直连 M12 | 连线码直连：两边各问 STUN 拿公网映射，把 34 字符的码互相发过去，同时打洞建立 QUIC，不经过会合服务器；对称 NAT 下会明确提示回到会合服务器，见 `docs/11-连线码直连.md` |
+| 多显示器 M13 | 被控端枚举所有屏幕（`EnumDisplayMonitors`），主控端下拉选第几块，副屏也能看 |
 | 摄像头 M9 | 飞牛节点用 ffmpeg 把 RTSP/HTTP 流按段切片录到 `/vol1/1000/camera/<名字>/`，界面里按摄像头浏览、回放（支持拖进度），见 `docs/08-摄像头.md` |
 | 设备簿 M5 / 体检 M6 / 更新 M7 | 识别码即设备 ID；六项体检定位卡点；版本检查读 GitHub Release |
 | 界面 M8 | Apple HIG + Liquid Glass：分层灰阶、毛玻璃、圆角卡片、分段控件，深/浅色跟随系统；手机宽度自动变底部标签栏 |
 | 桌面壳 | `yunremote-desktop.exe`（被控 + 主控 + 远控 + 内网，有界面），`--background` 后台常驻，关窗进程不停 |
 | 飞牛壳 | `yunremote-node`，systemd 托管、静默无界面，兼做内网出口与摄像头录像 |
 | 手机壳 | PWA：`manifest.webmanifest` + 图标，添加到主屏后像 App 一样全屏；访问受六位访问码保护 |
-| Windows 安装包 | Inno Setup，官方简体中文语言包 + 中文许可页，免管理员；0.7.0 单图标安装、原生窗口、面板内置已实测 |
+| Windows 安装包 | Inno Setup，官方简体中文语言包 + 中文许可页，免管理员；0.8.0 单图标安装、原生窗口、面板内置已实测 |
 
 ## 架构
 
@@ -72,7 +76,9 @@ app/                  三个壳共用一套内核（desktop / node）
 identity/             身份模块：机器码 → 识别码、设备密钥
 channel/              通道：打洞直连 + 中继兜底 + QUIC 数据面
 gateway/              内网：SOCKS5 代理 + 端口转发 + 流分流钩子
-rd/                   远控：截屏、缩放、JPEG、输入注入（纯 syscall，无第三方客户端）
+rd/                   远控：多屏截屏、缩放、JPEG、输入注入（纯 syscall，无第三方客户端）
+xfer/                 文件：列目录、下载、上传（自带路径边界与原子落盘）
+clip/                 剪贴板：纯文本 get/set（Windows 走 user32）
 hub/                  管理面板与会合/中继服务（Go）
 installer/            Windows 安装包脚本（Inno Setup，全中文）
 packaging/            systemd 单元 / 飞牛打包

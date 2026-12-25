@@ -36,7 +36,7 @@ func (a *App) sendEvents(ctx context.Context, evs []rd.Event) error {
 	rdIn.mu.Lock()
 	defer rdIn.mu.Unlock()
 	if rdIn.w == nil {
-		tun, err := a.client.Tunnel(ctx)
+		tun, err := a.tun(ctx)
 		if err != nil {
 			return err
 		}
@@ -104,19 +104,23 @@ func (a *App) registerRD(mux *http.ServeMux) {
 			Width:   want("w", cfg.RdWidth),
 			Quality: want("q", cfg.RdQuality),
 			FPS:     want("fps", cfg.RdFPS),
+			Monitor: want("mon", 0) - 1,
+		}
+		if hello.Monitor < 0 {
+			hello.Monitor = 0
 		}
 
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 
-		tun, err := a.client.Tunnel(ctx)
+		tun, err := a.tun(ctx)
 		if err != nil {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道建立失败：" + err.Error()})
 			return
 		}
 		stream, err := rd.OpenScreen(ctx, tun, hello)
 		if err != nil {
-			a.client.Drop() // 缓存的通道可能已经死掉，下次重拨
+			a.dropTun() // 缓存的通道可能已经死掉，下次重拨
 			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
@@ -125,7 +129,7 @@ func (a *App) registerRD(mux *http.ServeMux) {
 		// 第一帧先拿到再写响应头：连不上就直接给 JSON 错误，别让页面卡在空白图
 		first, err := rd.ReadFrame(stream)
 		if err != nil {
-			a.client.Drop()
+			a.dropTun()
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "对端没给画面：" + err.Error()})
 			return
 		}
@@ -186,11 +190,29 @@ func (a *App) registerRD(mux *http.ServeMux) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		if err := a.sendEvents(ctx, evs); err != nil {
-			a.client.Drop()
+			a.dropTun()
 			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 		writeJSON(w, 200, map[string]any{"ok": true, "n": len(evs)})
+	})
+
+	// 显示器列表：主控端先问「你有哪些屏」，再在画面参数里指定第几块
+	mux.HandleFunc("GET /api/rd/monitors", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		tun, err := a.tun(ctx)
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
+			return
+		}
+		list, err := rd.OpenMonitors(ctx, tun)
+		if err != nil {
+			a.dropTun()
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "monitors": list})
 	})
 
 	mux.HandleFunc("POST /api/rd/reset", func(w http.ResponseWriter, r *http.Request) {

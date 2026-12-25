@@ -14,7 +14,7 @@ import (
 )
 
 // Version 当前版本，发版时改这里与 VERSION。
-const Version = "0.7.0"
+const Version = "0.8.0"
 
 // Forward 一条端口转发：本机 listen → 对方内网 target。
 type Forward struct {
@@ -59,6 +59,15 @@ type Config struct {
 	LanOn      bool   `json:"lan_on"`      // 界面监听 0.0.0.0，手机能打开
 	AccessCode string `json:"access_code"` // 手机访问码，进界面要带它
 
+	// 文件与剪贴板（本机被对方操作时允许的范围）
+	XferOn    bool     `json:"xfer_on"`              // 允许对方浏览/下载/上传文件
+	ClipOn    bool     `json:"clip_on"`              // 允许对方读写本机剪贴板
+	XferRoots []string `json:"xfer_roots,omitempty"` // 允许访问的根目录，空则用默认（用户目录 + 各数据盘）
+
+	// 连线码直连（不经过会合服务器，两边人工交换连码）
+	LinkListen string `json:"link_listen,omitempty"` // 本机直连端口，默认 :43100
+	LinkCode   string `json:"link_code,omitempty"`   // 上次填的对方连码，只为省得每次重填
+
 	// 摄像头录像（飞牛节点用）
 	Cameras []CameraCfg `json:"cameras"`
 }
@@ -93,6 +102,9 @@ func Default() Config {
 		RdWidth:   1280,
 		RdFPS:     12,
 		RdQuality: 55,
+		XferOn:    true,
+		ClipOn:    true,
+		LinkListen: ":43100",
 		DeviceName: hostName(),
 		Forwards: []Forward{
 			{Listen: "127.0.0.1:15666", Target: "192.168.0.21:5666", Enabled: false, Label: "飞牛面板"},
@@ -187,6 +199,9 @@ func Load() (Config, error) {
 	if c.AccessCode == "" {
 		c.AccessCode = NewAccessCode()
 		_ = c.Save()
+	}
+	if c.LinkListen == "" {
+		c.LinkListen = ":43100"
 	}
 	return c, nil
 }

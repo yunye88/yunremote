@@ -4,9 +4,11 @@ go 1.26.0
 
 require (
 	yunremote/channel v0.0.0
-	yunremote/rd v0.0.0
+	yunremote/clip v0.0.0
 	yunremote/gateway v0.0.0
 	yunremote/identity v0.0.0
+	yunremote/rd v0.0.0
+	yunremote/xfer v0.0.0
 )
 
 require (
@@ -18,7 +20,9 @@ require (
 
 replace (
 	yunremote/channel => ../channel
+	yunremote/clip => ../clip
 	yunremote/gateway => ../gateway
 	yunremote/identity => ../identity
 	yunremote/rd => ../rd
+	yunremote/xfer => ../xfer
 )

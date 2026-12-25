@@ -35,9 +35,10 @@ const (
 
 // Hello 主控端在第一行发的参数。
 type Hello struct {
-	Width   int `json:"w"`   // 期望画面宽度，0 = 原尺寸
-	Quality int `json:"q"`   // JPEG 质量 30~90
-	FPS     int `json:"fps"` // 目标帧率 1~30
+	Width   int `json:"w"`       // 期望画面宽度，0 = 原尺寸
+	Quality int `json:"q"`       // JPEG 质量 30~90
+	FPS     int `json:"fps"`     // 目标帧率 1~30
+	Monitor int `json:"mon,omitempty"` // 看第几块屏（0 起），默认主屏
 }
 
 func (h *Hello) normalize() {
@@ -49,6 +50,9 @@ func (h *Hello) normalize() {
 	}
 	if h.FPS < 1 || h.FPS > 30 {
 		h.FPS = 12
+	}
+	if h.Monitor < 0 || h.Monitor > 15 {
+		h.Monitor = 0
 	}
 }
 
@@ -80,6 +84,9 @@ func Handle(cmd byte, st io.ReadWriteCloser, log func(string, ...any)) bool {
 	case CmdInput:
 		go serveInput(st, log)
 		return true
+	case CmdMonitors:
+		go serveMonitors(st, log)
+		return true
 	}
 	return false
 }
@@ -101,7 +108,7 @@ func serveScreen(st io.ReadWriteCloser, log func(string, ...any)) {
 	var h Hello
 	_ = json.Unmarshal(line, &h)
 	h.normalize()
-	logf(log, "远控：对方开始看画面（%d 宽 / %d 质量 / %d 帧）", h.Width, h.Quality, h.FPS)
+	logf(log, "远控：对方开始看画面（%d 宽 / %d 质量 / %d 帧 / 第 %d 块屏）", h.Width, h.Quality, h.FPS, h.Monitor+1)
 
 	interval := time.Second / time.Duration(h.FPS)
 	tk := time.NewTicker(interval)
@@ -109,7 +116,7 @@ func serveScreen(st io.ReadWriteCloser, log func(string, ...any)) {
 	var sent, bytes int64
 	start := time.Now()
 	for {
-		img, err := grabScreen()
+		img, err := grabScreen(h.Monitor)
 		if err != nil {
 			logf(log, "远控：截屏失败 %v", err)
 			return
