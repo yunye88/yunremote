@@ -16,6 +16,7 @@
 | 客户端 | 基于 RustDesk fork，待接入 |
 | 服务端 | 上游 `hbbs`/`hbbr` 预编译二进制 + 自建管理面板 |
 | 管理面板 | v0.2.0 已装到飞牛（`http://192.168.0.21:8088`），设备/配对码/WireGuard 接口实测通过，见 `docs/02-部署飞牛.md` |
+| 身份模块 M1 | 已完成并双机实测：机器码 → 识别码（9 位 + Luhn 校验）、AES-GCM 与机器绑定落盘、X25519 密钥对，见 `docs/04-身份模块.md` |
 | 构建工具链 | Go 1.27.5 已装（`C:\Tools\go`），面板三端产物由 `tools/build.py` 出；Rust / Flutter / vcpkg 未装，计划走 GitHub Actions |
 
 ## 架构
