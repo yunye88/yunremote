@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"yunremote/channel"
+	"yunremote/clip"
 	"yunremote/gateway"
 	"yunremote/identity"
 	"yunremote/rd"
+	"yunremote/xfer"
 )
 
 // Device 本机身份（识别码 + 公钥）。
@@ -139,7 +141,7 @@ func NewServer(cfg Config, code string, log func(string, ...any)) *Server {
 }
 
 // Run 常驻。每个进来的通道都开一个网关服务，直到 ctx 取消。
-// 同一条通道上既跑内网网关，也跑远控画面/输入两类流，靠命令字分流。
+// 同一条通道上既跑内网网关，也跑远控画面/输入、文件、剪贴板这些流，靠命令字分流。
 func (s *Server) Run(ctx context.Context) error {
 	opt := channel.Options{
 		Hub:     s.cfg.Hub,
@@ -154,19 +156,41 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	s.log("被控端已启动：识别码 %s，UDP 端口 %d", s.code, srv.Port())
 	return srv.Run(ctx, func(t *channel.Tunnel) {
-		gateway.ServeWith(ctx, t, gateway.Policy{Allow: s.cfg.Allow}, s.extra(), s.log)
+		s.HandleTunnel(ctx, t)
 	})
 }
 
-// extra 远控流的分发：开关没打开就直接拒，免得对方以为连上了却没画面。
+// HandleTunnel 在一条已经建立好的通道上对外提供服务。
+// 会合服务器进来的通道和「连线码」直连进来的通道走同一套处理，功能完全一样。
+func (s *Server) HandleTunnel(ctx context.Context, t *channel.Tunnel) {
+	gateway.ServeWith(ctx, t, gateway.Policy{Allow: s.cfg.Allow}, s.extra(), s.log)
+}
+
+// extra 远控/文件/剪贴板流的分发：每个开关没打开就不接管，免得对方以为连上了却没反应。
 func (s *Server) extra() gateway.Extra {
 	rd.SetInputAllowed(s.cfg.RdInput)
-	if !s.cfg.RdOn {
-		return nil
+	cfg := s.cfg
+	roots := cfg.XferRoots
+	if len(roots) == 0 {
+		roots = xfer.DefaultRoots()
 	}
-	s.log("远控已允许：对方可以看画面%s", map[bool]string{true: "并操作鼠标键盘", false: "（只读，不能操作）"}[s.cfg.RdInput])
+	if cfg.RdOn {
+		s.log("远控已允许：对方可以看画面%s", map[bool]string{true: "并操作鼠标键盘", false: "（只读，不能操作）"}[cfg.RdInput])
+	}
+	if cfg.XferOn {
+		s.log("文件传输已允许：可访问 %d 个根目录", len(roots))
+	}
 	return func(cmd byte, st io.ReadWriteCloser) bool {
-		return rd.Handle(cmd, st, s.log)
+		if cfg.RdOn && rd.Handle(cmd, st, s.log) {
+			return true
+		}
+		if cfg.XferOn && xfer.Handle(cmd, st, roots, s.log) {
+			return true
+		}
+		if cfg.ClipOn && clip.Handle(cmd, st, s.log) {
+			return true
+		}
+		return false
 	}
 }
 

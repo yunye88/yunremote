@@ -177,7 +177,10 @@
   button.btn{color:#fff;background:linear-gradient(180deg,#3b96ff,#0a6ef5);
     box-shadow:0 10px 24px -10px rgba(10,110,245,.8), inset 0 1px 0 rgba(255,255,255,.35)}
   button.btn:hover{filter:brightness(1.06)}
-  button.ghost{color:var(--text);background:var(--glass-2);border:1px solid var(--hair)}
+  button.ghost,a.ghost{color:var(--text);background:var(--glass-2);border:1px solid var(--hair)}
+  a.ghost{display:inline-flex;align-items:center;padding:8px 14px;border-radius:999px;font-size:12.5px;
+    text-decoration:none;cursor:pointer}
+  a.ghost:hover{background:var(--glass-3)}
   button.ghost:hover{background:var(--glass-3)}
   button.danger{color:var(--red);background:rgba(217,44,44,.10);border:1px solid rgba(217,44,44,.18)}
   button.btn:active,button.ghost:active,button.danger:active{transform:scale(.97)}
@@ -193,6 +196,10 @@
   input:focus,select:focus{border-color:rgba(10,124,255,.55);box-shadow:0 0 0 4px rgba(10,124,255,.14);background:var(--glass-3)}
 
   /* 开关 */
+  textarea{width:100%;margin-top:14px;padding:12px 14px;border-radius:var(--r-md);border:1px solid var(--hair);
+    background:var(--glass-2);color:var(--text);font:13px/1.55 var(--sans);resize:vertical;outline:none;
+    transition:border-color .16s,box-shadow .16s,background .16s}
+  textarea:focus{border-color:rgba(10,124,255,.55);box-shadow:0 0 0 4px rgba(10,124,255,.14);background:var(--glass-3)}
   .switch{display:flex;align-items:center;gap:11px;font-size:13px;cursor:pointer;user-select:none}
   .sw{position:relative;width:46px;height:28px;border-radius:999px;flex:none;
     background:rgba(120,130,150,.32);transition:background .3s var(--ease)}
@@ -297,9 +304,12 @@
       <button data-tab="devices"><span class="ico">▤</span>设备</button>
       <div class="group">控制</div>
       <button data-tab="remote"><span class="ico">▣</span>远控</button>
+      <button data-tab="files"><span class="ico">▤</span>文件</button>
+      <button data-tab="clip"><span class="ico">▣</span>剪贴板</button>
       <button data-tab="camera"><span class="ico">◉</span>摄像头</button>
       <div class="group">网络</div>
       <button data-tab="lan"><span class="ico">⌂</span>内网</button>
+      <button data-tab="link"><span class="ico">⤳</span>直连</button>
       <div class="group">系统</div>
       <button data-tab="server"><span class="ico">⇄</span>服务端</button>
       <button data-tab="diag"><span class="ico">✚</span>体检</button>
@@ -384,6 +394,12 @@
             </div>
           </label>
         </div>
+        <div class="row" style="margin-top:14px;align-items:flex-end;gap:12px">
+          <label class="field" style="min-width:210px">显示器
+            <select id="rdMon"><option value="1">主屏</option></select>
+          </label>
+          <button class="ghost" id="btnRdMon">向对端要显示器列表</button>
+        </div>
         <div class="row" style="margin-top:16px">
           <button class="btn" id="btnView">开始观看</button>
           <button class="ghost" id="btnStop">停止</button>
@@ -430,6 +446,76 @@
       </div>
     </section>
 
+    <!-- ========== 文件 ========== -->
+    <section data-view="files" class="stack hide">
+      <div class="card">
+        <h2>文件 <span class="hint">在对端机器上翻目录、取文件、传文件</span></h2>
+        <div class="row" style="align-items:flex-end;gap:12px">
+          <label class="field" style="min-width:200px">位置
+            <select id="xfRoot"></select>
+          </label>
+          <label class="field" style="flex:1;min-width:220px">当前路径
+            <input type="text" id="xfPath" placeholder="对端的某个目录">
+          </label>
+          <button class="ghost" id="btnXfOpen">打开</button>
+          <button class="ghost" id="btnXfParent">上一级</button>
+        </div>
+        <ul class="list" id="xfList" style="margin-top:14px"><li><span class="dot"></span>选一个位置，点「打开」</li></ul>
+        <div class="row" style="margin-top:14px">
+          <button class="btn" id="btnXfUpload">上传到当前目录</button>
+          <input type="file" id="xfFile" multiple style="display:none">
+          <span class="muted" id="xfNote">点文件夹进入；文件点右侧「下载」</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== 剪贴板 ========== -->
+    <section data-view="clip" class="stack hide">
+      <div class="card">
+        <h2>剪贴板 <span class="hint">只搬纯文本，一次最多 1 MB</span></h2>
+        <p class="muted" style="margin:0 0 14px">
+          复制一段话，两边不用来回发消息：取回对端的，或者把这边的发过去。
+          图片和文件不走这里，去「文件」页。
+        </p>
+        <div class="row">
+          <button class="btn" id="btnClipPull">取回对端剪贴板</button>
+          <button class="ghost" id="btnClipPush">把下面这段发过去</button>
+          <button class="ghost" id="btnClipLocal">读本机剪贴板</button>
+        </div>
+        <textarea id="clipText" rows="10" placeholder="要发过去的文字先放这里"></textarea>
+        <p class="muted" id="clipNote" style="margin:12px 0 0">对端必须是最新版，且通道已连通。</p>
+      </div>
+    </section>
+
+    <!-- ========== 直连 ========== -->
+    <section data-view="link" class="stack hide">
+      <div class="card">
+        <h2>连线码直连 <span class="hint">不经过会合服务器，两台机器直接对打</span></h2>
+        <p class="muted" style="margin:0 0 14px">
+          两边各点一次「生成我的连码」，互相把短码发过去，各自粘贴对方的码点「连接」。
+          家庭宽带多数是锥形 NAT，这条路能走通；两边都在对称 NAT 后面时，请回到会合服务器那条路。
+        </p>
+        <div class="row">
+          <button class="btn" id="btnLinkGen">生成我的连码</button>
+          <button class="ghost" id="btnLinkClose">断开并作废</button>
+          <span class="pill" id="linkPill"><i class="d"></i>未准备</span>
+        </div>
+        <div class="code" id="linkCode" style="margin-top:16px">—</div>
+        <div class="kv" style="margin-top:12px"><span class="k">公网映射</span><span class="v mono" id="linkPub" style="font-size:12px">—</span></div>
+        <div class="kv"><span class="k">同一局域网</span><span class="v mono" id="linkLan" style="font-size:12px">—</span></div>
+        <p class="muted" id="linkNote" style="margin:12px 0 0"></p>
+      </div>
+      <div class="card">
+        <h2>连对方</h2>
+        <label class="field">对方的连码
+          <input type="text" id="linkPeer" placeholder="YR1-....">
+        </label>
+        <div class="row" style="margin-top:14px">
+          <button class="btn" id="btnLinkConn">连接</button>
+          <span class="muted" id="linkMsg">连上之后，远控 / 文件 / 剪贴板会优先走这条线</span>
+        </div>
+      </div>
+    </section>
     <!-- ========== 内网 ========== -->
     <section data-view="lan" class="stack hide">
       <div class="card">
@@ -515,6 +601,8 @@
           <div class="switch"><div class="sw" id="swServe"></div><span>允许别人连进来（待命）</span></div>
           <div class="switch"><div class="sw" id="swRd"></div><span>允许看这台机器的画面</span></div>
           <div class="switch"><div class="sw" id="swRdInput"></div><span>允许对方操作鼠标键盘</span></div>
+          <div class="switch"><div class="sw" id="swXfer"></div><span>允许对方取放文件（用户目录与各磁盘，系统目录拒绝写入）</span></div>
+          <div class="switch"><div class="sw" id="swClip"></div><span>允许对方读写这台机器的剪贴板</span></div>
         </div>
         <div class="grid g3" style="margin-top:16px">
           <label class="field">画面宽度
@@ -568,7 +656,7 @@
   const $ = s => document.querySelector(s);
   const $$ = s => Array.from(document.querySelectorAll(s));
   const state = { cfg:{}, s:{}, devs:[] };
-  let sockOn=false, serveOn=false, rdOn=false, rdInputOn=false, lanOn=false;
+  let sockOn=false, serveOn=false, rdOn=false, rdInputOn=false, lanOn=false, xferOn=true, clipOn=true;
   let rdBusy=false;
 
   async function api(path, opt){
@@ -608,6 +696,9 @@
 
     sockOn=!!state.cfg.socks_on; serveOn=!!state.cfg.serve_on;
     rdOn=!!state.cfg.rd_on; rdInputOn=!!state.cfg.rd_input; lanOn=!!state.cfg.lan_on;
+    xferOn=state.cfg.xfer_on!==false; clipOn=state.cfg.clip_on!==false;
+    $('#swXfer').className='sw'+(xferOn?' on':'');
+    $('#swClip').className='sw'+(clipOn?' on':'');
     $('#swSocks').className='sw'+(sockOn?' on':'');
     $('#swServe').className='sw'+(serveOn?' on':'');
     $('#swRd').className='sw'+(rdOn?' on':'');
@@ -620,6 +711,7 @@
     $('#setQ').value = state.cfg.rd_quality || 55; $('#setAccess').value = state.cfg.access_code || '';
     if(!$('#rdPeer').value) $('#rdPeer').value = state.cfg.peer_code || '';
     renderFwd();
+    paintRoots();
   }
 
   /* ---------- 导航 ---------- */
@@ -627,8 +719,11 @@
     home:['概览','一眼看清这台机器的状态'],
     devices:['设备','哪些设备已经绑定'],
     remote:['远控','接管另一台电脑的画面与键鼠'],
+    files:['文件','在对端机器上翻目录、搬文件'],
+    clip:['剪贴板','两边的纯文本直接对流'],
     camera:['摄像头','飞牛上录下来的画面'],
     lan:['内网','把家里的网络搬到手边'],
+    link:['直连','不经过服务器，两点对打'],
     server:['服务端','这台电脑也能当会合服务器'],
     diag:['体检','卡在哪一环，一条条看'],
     settings:['设置','连接、被控与手机访问']
@@ -641,6 +736,8 @@
     $$('section[data-view]').forEach(s=>s.classList.toggle('hide', s.dataset.view!==t));
     $('#title').textContent = titles[t][0]; $('#sub').textContent = titles[t][1];
     if(t==='devices') loadDevices();
+    if(t==='files'){ paintRoots(); if(!xfCur) xfLoad(''); }
+    if(t==='link') loadLink();
     if(t==='camera') loadCams();
     if(t==='server') loadLocalHub();
     if(t==='remote') api('/api/rd/info');
@@ -753,6 +850,8 @@
   $('#swRd').onclick = async ()=>{ rdOn=!rdOn; $('#swRd').className='sw'+(rdOn?' on':''); await saveConfig({rd_on:rdOn}); };
   $('#swRdInput').onclick = async ()=>{ rdInputOn=!rdInputOn; $('#swRdInput').className='sw'+(rdInputOn?' on':''); await saveConfig({rd_input:rdInputOn}); };
   $('#swLan').onclick = async ()=>{ lanOn=!lanOn; $('#swLan').className='sw'+(lanOn?' on':''); await saveConfig({lan_on:lanOn}); };
+  $('#swXfer').onclick = async ()=>{ xferOn=!xferOn; $('#swXfer').className='sw'+(xferOn?' on':''); await saveConfig({xfer_on:xferOn}); };
+  $('#swClip').onclick = async ()=>{ clipOn=!clipOn; $('#swClip').className='sw'+(clipOn?' on':''); await saveConfig({clip_on:clipOn}); };
   $('#btnNewAccess').onclick = async ()=>{
     const code = String(Math.floor(Math.random()*900000)+100000);
     $('#setAccess').value = code;
@@ -780,7 +879,6 @@
   $$('#segW button').forEach(b=>b.onclick=()=>{ rw=+b.dataset.w; $$('#segW button').forEach(x=>x.classList.toggle('on',x===b)); });
   $$('#segF button').forEach(b=>b.onclick=()=>{ rf=+b.dataset.f; $$('#segF button').forEach(x=>x.classList.toggle('on',x===b)); });
 
-  const img = $('#rdImg') || null;
   let viewer=null;
   function setScreen(on, text){
     const sc=$('#screen');
@@ -812,7 +910,8 @@
       };
       viewer.style.width='100%';
       viewer.alt='';
-      viewer.src = '/api/rd/stream?w='+w+'&fps='+f+'&q='+q+'&t='+Date.now();
+      const mon = +(document.querySelector('#rdMon').value||1);
+      viewer.src = '/api/rd/stream?w='+w+'&fps='+f+'&q='+q+'&mon='+mon+'&t='+Date.now();
     })();
   };
   $('#btnStop').onclick = async ()=>{
@@ -887,6 +986,178 @@
     };
   });
 
+  /* ---------- 文件 ---------- */
+  let xfCur = '', xfRoots = [];
+  function paintRoots(list){
+    if(list && list.length) xfRoots = list;
+    else if(!xfRoots.length) xfRoots = (state.s && state.s.xfer_roots) || [];
+    const sel = $('#xfRoot'), keep = sel.value;
+    sel.innerHTML = '';
+    xfRoots.forEach(r=>{
+      const o = document.createElement('option');
+      o.value = r; o.textContent = r; sel.appendChild(o);
+    });
+    if(xfRoots.includes(keep)) sel.value = keep;
+  }
+  async function xfLoad(path){
+    const ul = $('#xfList');
+    ul.innerHTML = '<li><span class="dot warn"></span>正在读对端目录…</li>';
+    const r = await api('/api/xfer/list?path=' + encodeURIComponent(path || ''));
+    if(!r.ok){
+      ul.innerHTML = '<li><span class="dot bad"></span>' + (r.error||'读不到目录') + '</li>';
+      $('#xfNote').textContent = r.error || '';
+      return;
+    }
+    const list = r.list || {};
+    xfCur = list.path || path || '';
+    if(list.roots && list.roots.length) paintRoots(list.roots);
+    $('#xfPath').value = xfCur;
+    const es = list.entries || [];
+    ul.innerHTML = '';
+    if(!es.length) ul.innerHTML = '<li><span class="dot"></span>这个目录是空的</li>';
+    es.forEach(e=>{
+      const li = document.createElement('li');
+      const full = xfCur.replace(/[\\\/]+$/,'') + '/' + e.name;
+      const meta = e.dir ? (e.link ? '快捷方式' : '文件夹') : fmtSize(e.size) +
+        (e.mod ? ' · ' + new Date(e.mod).toLocaleDateString() : '');
+      li.innerHTML = '<span class="dot ' + (e.dir?'warn':'ok') + '"></span><div class="grow"><div>' +
+        (e.dir ? '📁 ' : '📄 ') + e.name + '</div><div class="muted">' + meta + '</div></div>';
+      if(e.dir){
+        li.style.cursor = 'pointer';
+        li.onclick = ()=> xfLoad(full);
+      } else {
+        const a = document.createElement('a');
+        a.className = 'ghost';
+        a.textContent = '下载';
+        a.href = '/api/xfer/download?path=' + encodeURIComponent(full);
+        a.setAttribute('download','');
+        li.appendChild(a);
+      }
+      ul.appendChild(li);
+    });
+    const dirs = es.filter(e=>e.dir).length;
+    $('#xfNote').textContent = '共 ' + es.length + ' 项 · 文件夹 ' + dirs + ' · 文件 ' + (es.length - dirs) +
+      (list.free ? ' · 对端剩余 ' + fmtSize(list.free) : '');
+  }
+  $('#btnXfOpen').onclick = ()=>{
+    const v = $('#xfPath').value.trim() || $('#xfRoot').value;
+    if(!v) return;
+    xfLoad(v);
+  };
+  $('#btnXfParent').onclick = ()=>{
+    const p = (xfCur || $('#xfPath').value || '').replace(/[\\\/]+$/,'');
+    const i = p.lastIndexOf('/');
+    if(i > 0) xfLoad(p.slice(0, i)); else if(i === 0) xfLoad('/');
+  };
+  $('#xfRoot').onchange = ()=> $('#xfPath').value = $('#xfRoot').value;
+  $('#btnXfUpload').onclick = ()=> $('#xfFile').click();
+  $('#xfFile').onchange = async ()=>{
+    const files = Array.from($('#xfFile').files || []);
+    if(!files.length || !xfCur) return;
+    const note = $('#xfNote');
+    for(let i=0;i<files.length;i++){
+      const f = files[i];
+      note.textContent = '正在上传 ' + (i+1) + '/' + files.length + '：' + f.name + '（' + fmtSize(f.size) + '）';
+      const r = await api('/api/xfer/upload?dir=' + encodeURIComponent(xfCur) + '&name=' + encodeURIComponent(f.name),
+        {method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:f});
+      if(!r.ok){ alert('上传失败：' + (r.error||'') + '\n已经传完的文件会留在对端'); break; }
+    }
+    $('#xfFile').value = '';
+    note.textContent = '上传完成';
+    xfLoad(xfCur);
+  };
+
+  /* ---------- 剪贴板 ---------- */
+  $('#btnClipPull').onclick = async ()=>{
+    $('#clipNote').textContent = '正在取回…';
+    const r = await api('/api/clip/read',{method:'POST'});
+    if(!r.ok){ $('#clipNote').textContent = '取不回来：' + (r.error||''); return; }
+    $('#clipText').value = r.text || '';
+    $('#clipNote').textContent = (r.text ? '已取回 ' + r.text.length + ' 个字符' : '对端剪贴板是空的');
+  };
+  $('#btnClipPush').onclick = async ()=>{
+    const text = $('#clipText').value;
+    if(!text){ $('#clipNote').textContent = '先往框里写点东西'; return; }
+    $('#clipNote').textContent = '正在发送…';
+    const r = await api('/api/clip/write',{method:'POST', body:JSON.stringify({text})});
+    $('#clipNote').textContent = r.ok ? ('已写入对端剪贴板（' + text.length + ' 字符）') : ('发送失败：' + (r.error||''));
+  };
+  $('#btnClipLocal').onclick = async ()=>{
+    try{
+      $('#clipText').value = await navigator.clipboard.readText();
+      $('#clipNote').textContent = '已读本机剪贴板';
+    }catch(e){ $('#clipNote').textContent = '浏览器不让读剪贴板，请手动粘贴（Ctrl+V）'; }
+  };
+
+  /* ---------- 直连 ---------- */
+  function paintLink(r){
+    const pill=$('#linkPill');
+    const st = r.running ? '已连通' : (r.state==='prepared' ? '连码已就绪' : (r.state==='connecting' ? '正在打洞…' : '未准备'));
+    pill.className = 'pill ' + (r.running ? 'ok' : (r.state==='prepared' ? 'warn' : ''));
+    pill.innerHTML = '<i class="d"></i>' + st;
+    if(r.info){
+      $('#linkCode').textContent = r.info.code || '—';
+      $('#linkPub').textContent = r.info.public || '—';
+      $('#linkLan').textContent = r.info.local || '—';
+      $('#linkNote').textContent = r.info.note || '';
+      if(r.info.code) $('#linkPeer').placeholder = 'YR1-....';
+    } else {
+      $('#linkCode').textContent = '—';
+      $('#linkPub').textContent = '—';
+      $('#linkLan').textContent = '—';
+      $('#linkNote').textContent = '还没生成连码。生成之后端口就占住了，不用时点「断开并作废」。';
+    }
+    if(r.error) $('#linkMsg').textContent = r.error;
+  }
+  async function loadLink(){
+    const r = await api('/api/link');
+    if(r && r.ok) paintLink(r);
+    if(r && r.state==='prepared' && r.info && r.info.code) $('#linkPeer').focus();
+  }
+  $('#btnLinkGen').onclick = async ()=>{
+    $('#linkMsg').textContent = '正在问 STUN 拿公网地址…';
+    const r = await api('/api/link/prepare',{method:'POST', body:'{}'});
+    if(!r.ok){ $('#linkMsg').textContent = '生成失败：' + (r.error||''); return; }
+    paintLink({state:'prepared', info:r.info});
+    $('#linkMsg').textContent = '连码已生成，把它发给对方';
+    try{ await navigator.clipboard.writeText(r.info.code); $('#linkMsg').textContent = '连码已生成，并已复制到本机剪贴板'; }catch(e){}
+  };
+  $('#btnLinkConn').onclick = async ()=>{
+    const code = $('#linkPeer').value.trim();
+    if(!code){ $('#linkMsg').textContent = '先粘贴对方的连码'; return; }
+    $('#linkMsg').textContent = '正在打洞，最长 45 秒…';
+    const r = await api('/api/link/connect',{method:'POST', body:JSON.stringify({code})});
+    if(!r.ok){ $('#linkMsg').textContent = '没连上：' + (r.error||''); await loadLink(); return; }
+    $('#linkMsg').textContent = '直连已通，远控 / 文件 / 剪贴板都走这条线了';
+    await loadLink(); refresh();
+  };
+  $('#btnLinkClose').onclick = async ()=>{
+    await api('/api/link/close',{method:'POST'});
+    $('#linkMsg').textContent = '已断开，连码作废';
+    await loadLink();
+  };
+
+  /* ---------- 远控：显示器 ---------- */
+  async function loadMonitors(){
+    const sel = $('#rdMon');
+    const r = await api('/api/rd/monitors');
+    if(!r.ok){
+      const e = r.error || '';
+      $('#rdNote').textContent = /EOF|超时/.test(e) ? '对端没开「允许看画面」，或者被控那台没有显示器（比如飞牛）' : ('拿不到显示器列表：' + e);
+      return;
+    }
+    const list = r.monitors || [];
+    sel.innerHTML = '';
+    if(!list.length){ sel.innerHTML = '<option value="1">主屏</option>'; return; }
+    list.forEach(m=>{
+      const o = document.createElement('option');
+      o.value = String(m.index);
+      o.textContent = (m.label || ((m.index === 0 ? '主屏' : '第 ' + (m.index+1) + ' 块') + (m.w ? ' · ' + m.w + '×' + m.h : '')));
+      sel.appendChild(o);
+    });
+    $('#rdNote').textContent = '对端有 ' + list.length + ' 块屏';
+  }
+  $('#btnRdMon').onclick = loadMonitors;
   /* ---------- 摄像头 ---------- */
   let cams=[], curCam=null;
   async function loadCams(){
@@ -935,7 +1206,7 @@
   // 浏览器前进/后退改 hash 时也跟着切页
   addEventListener('hashchange', ()=>{
     const t = location.hash.slice(1);
-    if(t && titles[t] && t !== page) go(t);
+    if(t && titles[t] && t !== tab) go(t);
   });
   setInterval(()=>{ if(!document.hidden) refresh(); }, 5000);
 })();

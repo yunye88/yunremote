@@ -34,6 +34,7 @@ type App struct {
 	client      *core.Client
 	lastKind    string
 	localHub    *localHub
+	link        *linkMgr
 }
 
 func NewApp() *App {
@@ -45,7 +46,7 @@ func NewApp() *App {
 	if derr != nil {
 		fmt.Println("身份初始化失败：", derr)
 	}
-	a := &App{cfg: cfg, dev: dev, localHub: newLocalHub()}
+	a := &App{cfg: cfg, dev: dev, localHub: newLocalHub(), link: newLinkMgr()}
 	a.client = core.NewClient(cfg.Hub, cfg.Token, cfg.DialCode(dev.Code), a.logf)
 	return a
 }
@@ -177,7 +178,8 @@ func (a *App) Routes() http.Handler {
 		// 只重启变了的部件：保存一次设置就把代理、转发全掐了太粗暴
 		if prev.ServeOn != in.ServeOn || prev.UDPAddr != in.UDPAddr || prev.PeerCode != in.PeerCode ||
 			prev.RdOn != in.RdOn || prev.RdInput != in.RdInput || prev.RdWidth != in.RdWidth ||
-			prev.RdFPS != in.RdFPS || prev.RdQuality != in.RdQuality || !sameJSON(prev.Allow, in.Allow) {
+			prev.RdFPS != in.RdFPS || prev.RdQuality != in.RdQuality || !sameJSON(prev.Allow, in.Allow) ||
+			prev.XferOn != in.XferOn || prev.ClipOn != in.ClipOn || !sameJSON(prev.XferRoots, in.XferRoots) {
 			a.applyServe(ctx, in, in.ServeOn)
 		}
 		if prev.SocksOn != in.SocksOn || prev.SocksAddr != in.SocksAddr {
@@ -302,6 +304,9 @@ func (a *App) Routes() http.Handler {
 
 	a.registerRD(mux)
 	a.registerCam(mux)
+	a.registerXfer(mux)
+	a.registerClip(mux)
+	a.registerLink(mux)
 	a.registerLocalHub(mux)
 	return a.gateLAN(mux)
 }
@@ -422,6 +427,8 @@ func (a *App) writeState(w http.ResponseWriter) {
 		"logs":       logs,
 		"lan_url":    lanURL(cfg, "127.0.0.1"+portSuffix, cfg.LanOn),
 		"rd_input_ok": rd.InputAllowed(),
+		"xfer_roots":  a.xferRoots(),
+		"link":        a.linkState(),
 	})
 }
 

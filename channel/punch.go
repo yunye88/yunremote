@@ -84,6 +84,22 @@ func (p *PunchConn) Close() error { return p.pc.Close() }
 
 // LocalAddr 本地地址。
 func (p *PunchConn) LocalAddr() net.Addr { return p.pc.LocalAddr() }
+// SetReadBuffer / SetWriteBuffer 只是转给底下的 UDP 连接。
+// quic-go 会按这两个方法给套接字调大缓冲区（默认 7MB 读 / 2MB 写），
+// 少了它握手能过但大流量（远控拖窗、传文件）会掉包。
+func (p *PunchConn) SetReadBuffer(n int) error {
+	if c, ok := p.pc.(*net.UDPConn); ok {
+		return c.SetReadBuffer(n)
+	}
+	return nil
+}
+
+func (p *PunchConn) SetWriteBuffer(n int) error {
+	if c, ok := p.pc.(*net.UDPConn); ok {
+		return c.SetWriteBuffer(n)
+	}
+	return nil
+}
 
 // SetDeadline 透传（中继那侧要按需实现）。
 func (p *PunchConn) SetDeadline(t time.Time) error {
