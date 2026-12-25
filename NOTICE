@@ -1,0 +1,23 @@
+雲远程（yunremote）
+Copyright (C) 2026 yunye
+
+本作品基于 RustDesk 修改而来。
+
+  原始项目：https://github.com/rustdesk/rustdesk
+  原始版权：Copyright (C) RustDesk 及其贡献者
+  原始许可证：GNU Affero General Public License v3.0
+
+上游基线：commit c73b624d422036047cab7e3b6b0b67e624806423（2026-12-24，master）
+
+修改说明
+--------
+本项目自 2026-12 起由 yunye 维护，主要修改：
+
+1. 品牌与界面：更名为「雲远程 / yunremote」，替换图标、启动页与主题（Liquid Glass 风格）。
+2. 入口流程：将「输入对方 ID」改为配对码 / 设备卡片。
+3. 新增 hub/：自建服务端管理面板（密钥、中继、设备、内网访问配置）。
+4. 新增 packaging/fpk/：飞牛 NAS 打包脚本。
+5. 新增诊断页：连接质量与是否走中继的可视化。
+
+上游原有的版权声明、许可证文本与署名均完整保留。
+本项目的全部源码同样以 AGPL-3.0 授权，任何人通过网络使用本软件均可从本仓库获取对应源码。
