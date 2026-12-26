@@ -706,7 +706,9 @@
     pill($('#hubPill'), '服务器 · ' + (s.hub_ok?'在线':'离线'), s.hub_ok?'ok':'bad');
     pill($('#kindPill'), '通道 · ' + (s.kind?(s.kind==='udp-direct'?'直连':'中继'):'未连'), s.kind?'ok':'');
     $('#hubText').textContent = s.hub_ok ? ('版本 ' + (s.hub.version||'') + ' · 已运行 ' + (s.hub.uptime||'')) : (s.hub_error||'连不上');
-    $('#logs').textContent = (s.logs||[]).slice(-60).join('\n') || '（还没有记录）';
+    var lg = $('#logs');
+    lg.textContent = (s.logs||[]).slice(-60).join('\n') || '（还没有记录）';
+    lg.scrollTop = lg.scrollHeight;   // 打开就看到最新的几行，不用手动往下拖
 
     $('#lanUrl').textContent = s.lan_url || '（未开启手机访问）';
     $('#accessCode').textContent = state.cfg.access_code || '—';
