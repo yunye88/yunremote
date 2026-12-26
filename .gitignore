@@ -85,3 +85,8 @@ fpk/yunremote/app/bin/
 
 # 安卓签名密钥留在本地，不进公开仓库（换签名后需先卸载旧版）
 android/keystore/
+
+# 安卓原生库（23MB，由 easytier-contrib/easytier-android-jni 交叉编译得到，不入库）
+# 构建方法见 docs/12-外网组网.md 「手机端内置组网」：cargo ndk -t arm64-v8a build --release -p easytier-android-jni
+# 产物复制到 android/lib/arm64-v8a/libeasytier_android_jni.so，再跑 python tools/build_android.py
+android/lib/
