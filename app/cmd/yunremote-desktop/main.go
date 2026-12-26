@@ -38,11 +38,20 @@ func main() {
 	addr := host + portSuffix
 	url := "http://127.0.0.1" + portSuffix + "/"
 
+	// 已经开着一个：把它的窗口叫出来就行，别起第二套服务（否则端口全冲突）
+	if !singleInstance("Global\\YunRemote.Desktop" + portSuffix) {
+		if !*background && !*noOpen {
+			waitUI(url)
+			_ = openWindow(url)
+		}
+		return
+	}
+
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		// 已经有一个实例在跑：只把窗口叫出来，不重复起服务
 		fmt.Println("雲远程已在运行，正在打开窗口……")
-		if !*background {
+		if !*background && !*noOpen {
+			waitUI(url)
 			_ = openWindow(url)
 		}
 		return
@@ -83,4 +92,20 @@ func main() {
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
 	app.logf("已退出")
+}
+
+// waitUI 等对面那个实例的界面服务能应答了再开窗口，最多等 3 秒。
+// 不等的话，双击第二次会先看到一个「连不上」的白页。
+func waitUI(url string) {
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		c := &http.Client{Timeout: 400 * time.Millisecond}
+		if resp, err := c.Get(url + "api/state"); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				return
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
 }

@@ -47,6 +47,8 @@ PACKAGES = {
     "desktop": {
         "dir": ROOT / "app",
         "pkg": "./cmd/yunremote-desktop",
+        # GUI 子系统：双击不再弹黑框控制台，日志写到 %LOCALAPPDATA%\YunRemote\logs
+        "gui": True,
         "targets": {
             "windows": ("windows", "amd64", "yunremote-desktop.exe"),
         },
@@ -90,7 +92,10 @@ def main() -> int:
         info = PACKAGES[pkg]
         env = dict(os.environ, GOOS=goos, GOARCH=goarch, CGO_ENABLED="0",
                    PATH=os.path.dirname(GO) + os.pathsep + os.environ.get("PATH", ""))
-        cmd = [GO, "build", "-trimpath", "-ldflags", "-s -w", "-o", str(DIST / out), info.get("pkg", ".")]
+        ld = "-s -w"
+        if info.get("gui") and goos == "windows":
+            ld += " -H=windowsgui"
+        cmd = [GO, "build", "-trimpath", "-ldflags", ld, "-o", str(DIST / out), info.get("pkg", ".")]
         print(f"[{pkg}:{name}] {goos}/{goarch} -> {out}")
         r = subprocess.run(cmd, cwd=info["dir"], env=env)
         if r.returncode:

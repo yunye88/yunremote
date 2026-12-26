@@ -6,7 +6,7 @@
 ; 不要改成 compiler:Languages\ChineseSimplified.isl，那台机器上通常没有这个文件。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.8.0"
+  #define MyAppVersion "0.8.1"
 #endif
 
 #define MyAppName "雲远程"
