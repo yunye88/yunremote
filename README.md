@@ -15,7 +15,7 @@
 
 ### Windows
 
-下载 [`YunRemote-Setup-0.9.1.exe`](https://github.com/yunye88/yunremote/releases/download/v0.9.1/YunRemote-Setup-0.9.1.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-0.9.2.exe`](https://github.com/yunye88/yunremote/releases/download/v0.9.2/YunRemote-Setup-0.9.2.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个图标：**雲远程**。原来并排的几个入口已经收进一个程序里 ——
 
@@ -25,7 +25,7 @@
 
 ### 飞牛 NAS（fnOS）
 
-应用中心 → 手动安装 → 选 `yunremote-0.9.1.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
+应用中心 → 手动安装 → 选 `yunremote-0.9.2.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
 
 装完的效果：
 
@@ -37,7 +37,7 @@
 命令行安装（没有图形界面时）：
 
 ```bash
-sudo appcenter-cli install-fpk yunremote-0.9.1.fpk -v 3
+sudo appcenter-cli install-fpk yunremote-0.9.2.fpk -v 3
 sudo appcenter-cli start yunremote
 ```
 
@@ -135,13 +135,14 @@ python tools\gen_fpk.py                            # 出飞牛包源目录 + dis
 飞牛应用包要装到机器上时，在 NAS 上打一次包（会补 checksum）：
 
 ```bash
-tar -xzf yunremote-0.9.1.fpk -C /tmp/ypkg
+tar -xzf yunremote-0.9.2.fpk -C /tmp/ypkg
 fnpack build -d /tmp/ypkg --nosign          # 出 /tmp/yunremote.fpk
 sudo appcenter-cli install-fpk /tmp/yunremote.fpk -v 3
 ```
 
 ## 版本变化
 
+- **0.9.2**：修小窗口下侧栏页脚被窗口底边裁切（侧栏可自行滚动）、内容区滚动条可见；飞牛端升级需先停应用再重装（`appcenter-cli` 不支持同包原地升级）
 - **0.9.1**：飞牛应用包（应用中心手动安装 / CLI 安装都能用，带令牌与识别码迁移）；桌面图标换成图形标志并与界面一致；侧栏显示作者与仓库链接；导航图标改为矢量；摄像头模块整体移除
 - **0.8.3**：图标按路径缓存导致的旧图标问题修复；`ExtractAssociatedIcon` 白底占位修复
 - **0.8.1**：双击不再弹控制台、重复双击不抢端口
