@@ -1,6 +1,8 @@
 {
     "defaults":
     {
-        "run-as": "package"
-    }
+        "run-as": "root"
+    },
+    "username": "yunremote",
+    "groupname": "yunremote"
 }

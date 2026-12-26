@@ -174,6 +174,13 @@ func (a *App) Routes() http.Handler {
 		a.writeState(w)
 	})
 
+	// 1.0.0：外网通道。组网内核在 NAS 上跑，这里只把「手机怎么连」的凭据取回来。
+	mux.HandleFunc("GET /api/mesh", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+		writeJSON(w, 200, a.meshInfo(ctx))
+	})
+
 	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		var in core.Config
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {

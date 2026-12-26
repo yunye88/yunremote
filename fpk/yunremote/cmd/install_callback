@@ -49,4 +49,40 @@ find "$VAR" -type f -exec chmod 600 {} + 2>/dev/null
 chmod 755 "${VAR}/data" 2>/dev/null
 
 echo "雲远程已安装。访问令牌：$(cat "${VAR}/token.txt" 2>/dev/null)" >> "${VAR}/info.log"
+
+# ---- 外网组网：放行辅助脚本 + sudoers（只给这一个脚本免密）+ TUN 能力 ----
+NOTE() { echo "$1" >> "${VAR}/info.log"; }
+BIN_DIR="${TRIM_APPDEST:-}/bin"
+[ -x "${BIN_DIR}/yunremote-net" ] || BIN_DIR="$(cd "$(dirname "$0")/../target/bin" 2>/dev/null && pwd)"
+if [ -n "${BIN_DIR:-}" ] && [ -x "${BIN_DIR}/yunremote-net" ]; then
+  mkdir -p /usr/local/sbin
+  ln -sf "${BIN_DIR}/yunremote-net" /usr/local/sbin/yunremote-net
+  if [ -x /usr/local/sbin/yunremote-net ]; then
+    NOTE "组网放行脚本已就位"
+  else
+    NOTE "组网放行脚本链接失败：${BIN_DIR}/yunremote-net"
+  fi
+  printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/yunremote-net *\n' "$APP_USER" > /etc/sudoers.d/yunremote-net
+  chmod 440 /etc/sudoers.d/yunremote-net
+  if [ -x /usr/sbin/visudo ]; then
+    /usr/sbin/visudo -c >/dev/null 2>&1 \
+      || { rm -f /etc/sudoers.d/yunremote-net; NOTE "sudoers 校验失败，已回滚（组网需手工放行）"; }
+  fi
+else
+  NOTE "安装包里缺少放行脚本，组网需手工放行"
+fi
+
+SETCAP=""
+[ -x /usr/sbin/setcap ] && SETCAP=/usr/sbin/setcap
+[ -z "$SETCAP" ] && SETCAP="$(command -v setcap 2>/dev/null || true)"
+if [ -f "${BIN_DIR}/easytier-core" ]; then
+  chmod +x "${BIN_DIR}/easytier-core"
+  if [ -n "$SETCAP" ]; then
+    "$SETCAP" cap_net_admin,cap_net_raw+ep "${BIN_DIR}/easytier-core" 2>/dev/null \
+      && NOTE "已给组网内核授予建 TUN 能力" \
+      || NOTE "组网内核授权失败（外网组网不可用）"
+  else
+    NOTE "系统缺少 setcap，外网组网不可用"
+  fi
+fi
 exit 0

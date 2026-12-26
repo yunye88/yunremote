@@ -44,8 +44,10 @@ disable_authorization_path = false
 w("config/privilege", """{
     "defaults":
     {
-        "run-as": "package"
-    }
+        "run-as": "root"
+    },
+    "username": "yunremote",
+    "groupname": "yunremote"
 }
 """)
 w("config/resource", "{}\n")
@@ -105,7 +107,8 @@ start_hub() {
   local pid
   pid="$(pid_of "$HUB_PID")"
   if alive "$pid" "$APP_DIR/yunremote-hub"; then return 0; fi
-  env HOME="$VAR" "$APP_DIR/yunremote-hub" -config "$CFG" >> "$LOG" 2>&1 &
+  # 9>&- 很重要：否则子进程继承生命周期锁的句柄，停止时永远抢不到锁
+  env HOME="$VAR" "$APP_DIR/yunremote-hub" -config "$CFG" >> "$LOG" 2>&1 9>&- &
   echo "$!" > "$HUB_PID"
   local i
   for i in $(seq 1 60); do
@@ -130,7 +133,7 @@ start_node() {
   [ -n "$ip" ] || ip="127.0.0.1"
   env HOME="$VAR" "$APP_DIR/yunremote-node" serve \
     -hub "http://${ip}:${HUB_PORT}" -token "$(token)" -udp :43000 \
-    >> "$LOG" 2>&1 &
+    >> "$LOG" 2>&1 9>&- &
   echo "$!" > "$NODE_PID"
   sleep 1
   alive "$(pid_of "$NODE_PID")" "$APP_DIR/yunremote-node" && { log "node 已启动"; return 0; }
@@ -160,13 +163,28 @@ case "${1:-}" in
     exec 9>"$VAR/lifecycle.lock"; flock -w 60 9 || exit 1
     ensure_cfg || exit 1
     chmod +x "$APP_DIR"/* 2>/dev/null
+    # hub 不在时先清掉上次遗留的组网内核，否则新内核会因 11010 端口被占直接退出
+    if ! alive "$(pid_of "$HUB_PID")" "$APP_DIR/yunremote-hub"; then
+      pkill -x easytier-core 2>/dev/null && { log "清理遗留组网内核"; sleep 1; }
+    fi
     start_hub || { stop_one "$NODE_PID" "$APP_DIR/yunremote-node"; exit 1; }
     start_node || { stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"; exit 1; }
     ;;
   stop)
-    exec 9>"$VAR/lifecycle.lock"; flock -w 60 9 || exit 1
+    # 锁住是为了和 start 互斥；万一被历史进程占着也不能拒绝停止，否则面板点"停止"会失效
+    exec 9>"$VAR/lifecycle.lock"
+    flock -w 5 9 || log "生命周期锁被占用，仍继续停止"
     stop_one "$NODE_PID" "$APP_DIR/yunremote-node"
     stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"
+    # 兜底：按进程名清掉本应用的残留进程（含组网内核），避免 11010/8088 端口被占
+    for name in yunremote-hub yunremote-node easytier-core; do
+      pkill -TERM -x "$name" 2>/dev/null
+    done
+    sleep 2
+    for name in yunremote-hub yunremote-node easytier-core; do
+      pkill -KILL -x "$name" 2>/dev/null
+    done
+    rm -f "$HUB_PID" "$NODE_PID"
     ;;
   status)
     status_app && exit 0 || exit 3
@@ -235,6 +253,42 @@ find "$VAR" -type f -exec chmod 600 {} + 2>/dev/null
 chmod 755 "${VAR}/data" 2>/dev/null
 
 echo "雲远程已安装。访问令牌：$(cat "${VAR}/token.txt" 2>/dev/null)" >> "${VAR}/info.log"
+
+# ---- 外网组网：放行辅助脚本 + sudoers（只给这一个脚本免密）+ TUN 能力 ----
+NOTE() { echo "$1" >> "${VAR}/info.log"; }
+BIN_DIR="${TRIM_APPDEST:-}/bin"
+[ -x "${BIN_DIR}/yunremote-net" ] || BIN_DIR="$(cd "$(dirname "$0")/../target/bin" 2>/dev/null && pwd)"
+if [ -n "${BIN_DIR:-}" ] && [ -x "${BIN_DIR}/yunremote-net" ]; then
+  mkdir -p /usr/local/sbin
+  ln -sf "${BIN_DIR}/yunremote-net" /usr/local/sbin/yunremote-net
+  if [ -x /usr/local/sbin/yunremote-net ]; then
+    NOTE "组网放行脚本已就位"
+  else
+    NOTE "组网放行脚本链接失败：${BIN_DIR}/yunremote-net"
+  fi
+  printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/yunremote-net *\n' "$APP_USER" > /etc/sudoers.d/yunremote-net
+  chmod 440 /etc/sudoers.d/yunremote-net
+  if [ -x /usr/sbin/visudo ]; then
+    /usr/sbin/visudo -c >/dev/null 2>&1 \
+      || { rm -f /etc/sudoers.d/yunremote-net; NOTE "sudoers 校验失败，已回滚（组网需手工放行）"; }
+  fi
+else
+  NOTE "安装包里缺少放行脚本，组网需手工放行"
+fi
+
+SETCAP=""
+[ -x /usr/sbin/setcap ] && SETCAP=/usr/sbin/setcap
+[ -z "$SETCAP" ] && SETCAP="$(command -v setcap 2>/dev/null || true)"
+if [ -f "${BIN_DIR}/easytier-core" ]; then
+  chmod +x "${BIN_DIR}/easytier-core"
+  if [ -n "$SETCAP" ]; then
+    "$SETCAP" cap_net_admin,cap_net_raw+ep "${BIN_DIR}/easytier-core" 2>/dev/null \
+      && NOTE "已给组网内核授予建 TUN 能力" \
+      || NOTE "组网内核授权失败（外网组网不可用）"
+  else
+    NOTE "系统缺少 setcap，外网组网不可用"
+  fi
+fi
 exit 0
 """, 0o755)
 
@@ -251,6 +305,27 @@ APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
 chmod +x "$(dirname "$0")/../target/bin"/* 2>/dev/null
 chmod +x "${TRIM_APPDEST}/bin"/* 2>/dev/null
 chown -R "$APP_USER:$APP_GROUP" "$VAR" 2>/dev/null
+
+# 升级后二进制被替换：重设 sudoers 链接与 TUN 能力（setcap 不随文件保留）
+BIN_DIR="${TRIM_APPDEST:-}/bin"
+[ -x "${BIN_DIR}/yunremote-net" ] || BIN_DIR="$(cd "$(dirname "$0")/../target/bin" 2>/dev/null && pwd)"
+if [ -n "${BIN_DIR:-}" ] && [ -x "${BIN_DIR}/yunremote-net" ]; then
+  mkdir -p /usr/local/sbin
+  ln -sf "${BIN_DIR}/yunremote-net" /usr/local/sbin/yunremote-net
+  printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/yunremote-net *\n' "$APP_USER" > /etc/sudoers.d/yunremote-net
+  chmod 440 /etc/sudoers.d/yunremote-net
+  if [ -x /usr/sbin/visudo ]; then
+    /usr/sbin/visudo -c >/dev/null 2>&1 || rm -f /etc/sudoers.d/yunremote-net
+  fi
+  echo "升级后已恢复组网放行配置" >> "${VAR}/info.log"
+fi
+SETCAP=""
+[ -x /usr/sbin/setcap ] && SETCAP=/usr/sbin/setcap
+[ -z "$SETCAP" ] && SETCAP="$(command -v setcap 2>/dev/null || true)"
+if [ -f "${BIN_DIR}/easytier-core" ] && [ -n "$SETCAP" ]; then
+  "$SETCAP" cap_net_admin,cap_net_raw+ep "${BIN_DIR}/easytier-core" 2>/dev/null \
+    && echo "升级后已恢复组网内核 TUN 能力" >> "${VAR}/info.log"
+fi
 exit 0
 """, 0o755)
 
@@ -272,6 +347,40 @@ w("cmd/config_callback", """#!/bin/bash
 exit 0
 """, 0o755)
 
+# ---------------- 组网放行辅助脚本（root 执行，安装包里带一份） ----------------
+w("app/bin/yunremote-net", r"""#!/bin/sh
+# 雲远程 · 组网放行
+# 只做一件事：维护一条 INPUT 规则 —— 允许来自 tun0、目标是本虚拟网段的新连接。
+# 飞牛默认 INPUT DROP，缺这条规则时表现为「组网看着正常，但连家里电脑一直超时」。
+# 用法：yunremote-net up|down|check [网段]
+set -u
+IPT=/usr/sbin/iptables
+[ -x "$IPT" ] || IPT=$(command -v iptables 2>/dev/null) || exit 1
+
+CIDR="${2:-10.144.144.0/24}"
+# 只接受 IPv4 网段写法，挡掉误传
+case "$CIDR" in
+  *[!0-9./]* | "") echo "bad cidr: $CIDR" >&2; exit 2 ;;
+esac
+
+case "${1:-}" in
+  up)
+    "$IPT" -C INPUT -i tun0 -d "$CIDR" -j ACCEPT 2>/dev/null \
+      || "$IPT" -I INPUT 1 -i tun0 -d "$CIDR" -j ACCEPT
+    ;;
+  down)
+    "$IPT" -D INPUT -i tun0 -d "$CIDR" -j ACCEPT 2>/dev/null || true
+    ;;
+  check)
+    "$IPT" -C INPUT -i tun0 -d "$CIDR" -j ACCEPT 2>/dev/null || exit 1
+    ;;
+  *)
+    echo "usage: yunremote-net up|down|check [cidr]" >&2
+    exit 1
+    ;;
+esac
+""", 0o755)
+
 # ---------------- 二进制 ----------------
 env = dict(os.environ)
 env.update({"GOOS": "linux", "GOARCH": "amd64", "CGO_ENABLED": "0",
@@ -289,6 +398,19 @@ def build(pkg_dir, out_name):
 
 build("hub", "yunremote-hub")
 build(os.path.join("app", "cmd", "yunremote-node"), "yunremote-node")
+
+# 组网内核：优先用 dist/ 里的 linux 版，其次环境变量 EASYTIER_CORE 指定
+et_candidates = [
+    os.environ.get("EASYTIER_CORE", ""),
+    os.path.join(ROOT, "dist", "easytier-core-linux-amd64"),
+]
+et_src = next((p for p in et_candidates if p and os.path.isfile(p)), "")
+if et_src:
+    shutil.copy2(et_src, os.path.join(BIN, "easytier-core"))
+    os.chmod(os.path.join(BIN, "easytier-core"), 0o755)
+    print("bundled easytier-core", os.path.getsize(os.path.join(BIN, "easytier-core")) // 1024, "KB")
+else:
+    print("!! 未找到 easytier-core，外网组网在飞牛上不可用（放一份到 dist/easytier-core-linux-amd64）")
 
 # ---------------- 图标 ----------------
 from PIL import Image
