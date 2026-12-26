@@ -50,11 +50,14 @@ public class SettingsActivity extends Activity {
                 finish();
             }
         });
-        top.addView(back, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 84),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView title = Ui.label(this, "设置", 16f, Ui.text(dark), true);
-        top.addView(title);
-        TextView ph = Ui.label(this, "      ", 14f, Ui.sub(dark), false);
-        top.addView(ph);
+        title.setGravity(Gravity.CENTER);
+        top.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        View ph = new View(this);
+        top.addView(ph, new LinearLayout.LayoutParams(Ui.dp(this, 84), Ui.dp(this, 1)));
         col.addView(top);
         Ui.spacer(col, Ui.dp(this, 10));
 
