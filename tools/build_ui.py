@@ -51,6 +51,8 @@ def main():
                    (winforms, "Microsoft.Web.WebView2.WinForms.dll"),
                    (loader, "WebView2Loader.dll")):
         shutil.copy2(f, os.path.join(OUT, dst))
+    # 外壳运行时读这个文件当窗口/托盘图标（比 ExtractAssociatedIcon 可靠）
+    shutil.copy2(ICON, os.path.join(OUT, "icon.ico"))
     size = os.path.getsize(exe)
     print("产物     %s  (%.0f KB)" % (exe, size / 1024))
     print("运行库   %s" % OUT)

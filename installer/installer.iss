@@ -6,7 +6,7 @@
 ; 不要改成 compiler:Languages\ChineseSimplified.isl，那台机器上通常没有这个文件。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.8.2"
+  #define MyAppVersion "0.8.3"
 #endif
 
 #define MyAppName "雲远程"
@@ -63,6 +63,7 @@ Source: "..\dist\ui\WebView2Loader.dll"; DestDir: "{app}\ui"; Flags: ignoreversi
 Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; 快捷方式指向 assets\icon.ico：Windows 按图标路径缓存，路径变了才会立刻换新图标
 Source: "icon.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
+Source: "icon.ico"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "..\LICENCE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\04-身份模块.md"; DestDir: "{app}\docs"; Flags: ignoreversion

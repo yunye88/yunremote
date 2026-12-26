@@ -78,6 +78,29 @@ class MainForm : Form
     NotifyIcon tray;
     bool reallyQuit;
 
+    // 窗口和托盘图标：先找 exe 同目录的 icon.ico（安装包会放一份在 ui\ 下），
+    // 再退到编进 exe 资源里的那个。ExtractAssociatedIcon 在部分机器上会返回
+    // 一个白底图片占位图，任务栏上就变成一个「图片」模样，所以优先读文件。
+    static Icon LoadAppIcon()
+    {
+        try
+        {
+            string dir = AppDomain.CurrentDomain.BaseDirectory;
+            string[] cands = new string[] {
+                Path.Combine(dir, "icon.ico"),
+                Path.Combine(dir, "..", "assets", "icon.ico"),
+                Path.Combine(dir, "..", "icon.ico"),
+            };
+            foreach (string p in cands)
+            {
+                if (File.Exists(p)) return new Icon(p);
+            }
+        }
+        catch { }
+        try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+        catch { return SystemIcons.Application; }
+    }
+
     public MainForm(string url)
     {
         startUrl = url;
@@ -87,8 +110,7 @@ class MainForm : Form
         MinimumSize = new Size(920, 640);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(242, 243, 247);
-        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
-        catch { }
+        Icon = LoadAppIcon();
 
         web = new WebView2();
         web.Dock = DockStyle.Fill;
