@@ -2,9 +2,10 @@
 
 自建的远程控制与内网穿透工具：一台常开的 NAS（飞牛）做会合与出口，电脑和手机随时连回家。
 
-- **飞牛 NAS**：装一个应用包就静默跑起来 —— 会合 / 打洞协调 / 中继 + 内网出口，无界面
+- **外网直通（1.0.0 新增）**：NAS 端内嵌组网内核，把家里 `192.168.0.0/24` 宣告出去。手机在 4G、异网、公司网里，只要加入同一个虚拟网，就能直接访问家里的 `192.168.0.60:8899`——**不需要公网 IP、不做端口映射、不装 DDNS**
+- **飞牛 NAS**：装一个应用包就静默跑起来 —— 会合 / 打洞协调 / 中继 + 内网出口 + 组网出口，无界面
 - **Windows**：一个 exe 双角色 —— 被控端（让别人看画面、动键鼠）+ 主控端（连别的机器、进内网），Apple 风格界面，可隐藏后台
-- **Android**：自带控制端 App（`YunRemote-0.9.4-android.apk`，194KB，原生外壳 + 内置控制页），也能用手机浏览器直接打开桌面端页面当 PWA 用
+- **Android**：自带控制端 App（`YunRemote-1.0.0-android.apk`，原生外壳 + 内置控制页），也能用手机浏览器直接打开桌面端页面当 PWA 用
 - 不做 iOS / macOS 端；**不做摄像头**（0.9.0 起只保留穿透与远控，录像那套已移除）
 
 作者：**雲晔** · 仓库：[yunye88/yunremote](https://github.com/yunye88/yunremote) · 许可：AGPL-3.0
@@ -15,7 +16,7 @@
 
 ### Windows
 
-下载 [`YunRemote-Setup-0.9.4.exe`](https://github.com/yunye88/yunremote/releases/download/v0.9.4/YunRemote-Setup-0.9.4.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-1.0.0.exe`](https://github.com/yunye88/yunremote/releases/download/v1.0.0/YunRemote-Setup-1.0.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个图标：**雲远程**。原来并排的几个入口已经收进一个程序里 ——
 
@@ -33,23 +34,25 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 
 ### 飞牛 NAS（fnOS）
 
-应用中心 → 手动安装 → 选 `yunremote-0.9.4.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
+应用中心 → 手动安装 → 选 `yunremote-1.0.0.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
 
 装完的效果：
 
 - 应用出现在应用中心，名字 **雲远程**，开机自启，停止/启动/卸载都跟其他应用一样管
-- 后台跑两个进程：`yunremote-hub`（:8088 会合 / 中继 / 面板）与 `yunremote-node`（穿透出口，UDP 43000）
+- 后台跑三个进程：`yunremote-hub`（:8088 会合 / 中继 / 面板）、`yunremote-node`（穿透出口，UDP 43000）、`easytier-core`（组网内核，TUN `10.144.144.1`）
+- **组网所需的环境由安装包自己配好**：给 `easytier-core` 授 `cap_net_admin,cap_net_raw`（建 TUN 用）、在 `/etc/sudoers.d/` 放一条只允许执行 `yunremote-net` 的免密规则、并把放行脚本链到 `/usr/local/sbin/`。装完不用手工改防火墙
+- 组网跑起来后，`hub` 每 30 秒自检一次虚拟网放行状态（`iptables -I INPUT -i tun0 -d 10.144.144.0/24 -j ACCEPT`），缺了会自己补；面板 `/api/mesh` 里的 `net_ready`、`net_helper`、`net_checked` 就是这套自检的结果
 - 访问令牌在 `/vol3/@appdata/yunremote/token.txt`（也在同目录 `config.json` 的 `token` 字段），桌面端「设置 → 连接」填这个令牌
-- 日志 `/vol3/@appdata/yunremote/info.log`；识别码沿用旧机器码，重装不会变
+- 日志 `/vol3/@appdata/yunremote/info.log`，组网内核日志在同目录 `data/mesh.log`
 
 命令行安装（没有图形界面时）：
 
 ```bash
-sudo appcenter-cli install-fpk yunremote-0.9.4.fpk -v 3
+sudo appcenter-cli install-fpk yunremote-1.0.0.fpk -v 3
 sudo appcenter-cli start yunremote
 ```
 
-> 坑：应用中心会按 `appname` 创建一个同名系统用户。如果这台机器以前手工建过 `yunremote` 用户（老的手工部署），安装会报 `10150`，先 `sudo userdel yunremote` 再装。
+> 两条实测坑：① 应用中心会按 `appname` 创建一个同名系统用户，如果这台机器以前手工建过 `yunremote` 用户（老的手工部署），安装会报 `10150`，先 `sudo userdel yunremote` 再装。② 同一个版本号重装时 `install-fpk` 会直接返回"已安装"不覆盖，要换新包必须先 `appcenter-cli uninstall yunremote`（应用数据在 `@appdata` 里会留着）。
 
 ### Android
 
@@ -70,6 +73,56 @@ sudo appcenter-cli start yunremote
 手机浏览器打开桌面端「概览 → 手机访问」给的地址（带访问码），可加到主屏当 PWA 用。
 
 > 手机端要能连，电脑端必须打开「设置 → 允许手机访问」并记下六位访问码；没打开时 App 里会显示「未开手机访问」。局域网发现走 `GET /api/ping`，这个接口只回应用名、版本、设备名和开关状态，不含识别码与令牌。
+
+## 外网访问（1.0.0）
+
+### 为什么以前不行
+
+家里宽带就算有公网地址，上游网关往往把常用端口全挡了。实测这台家宽（湖北电信）的 `8088 / 21115 / 21116 / 21117` 从公网访问一律返回 `503 server: envoy`，`80 / 443 / 8080` 直接超时——也就是说，把 `hub` 和穿透出口都放在家里的老架构，出门就必然连不上，做端口映射也没用。
+
+### 现在怎么做的
+
+不再依赖任何入站端口，改成**反向组网**：
+
+```
+手机（4G / 任何网络）          公网公共节点（打洞 / 中继）        家里
+   │                                  │                        NAS: easytier-core
+   └──── EasyTier 虚拟网 10.144.144.0/24 ──────────────────────► TUN 10.144.144.1
+                                         宣告 192.168.0.0/24 子网
+                                                                  │
+                                                          192.168.0.60:8899
+                                                          （家里的 Windows）
+```
+
+- NAS 上的组网内核连 4 个社区公共节点，和手机客户端在同一个虚拟网里互相找到
+- NAS 把 `192.168.0.0/24` 作为**子网代理**宣告出去，虚拟网里的成员访问 `192.168.0.x` 时，包会被送到 NAS，再由 NAS 转进家庭局域网
+- 打洞成功就走 P2P 直连；打不通会自动降级到公共节点中继，不会卡死
+- 桌面端**不建 TUN、不要管理员权限**，组网只跑在 NAS 上
+
+### 手机上怎么用
+
+1. 装 EasyTier 官方客户端（安卓 `app-arm64-release.apk`，iOS 不提供）
+2. 在客户端里新建一个网络，把面板 `/api/mesh` 给的三样照抄进去：
+   - 网络名 `network_name`（形如 `yunremote-5aad4ece`）
+   - 密码 `secret`（32 位十六进制）
+   - 节点填 `peers` 里的那几条 `tcp://…:11010`
+   - 本机虚拟 IP 可以留空，客户端会自己分配（避开 `10.144.144.1`）
+3. 连上之后，手机就能直接访问家里的地址：在雲远程 App 里粘贴 `http://192.168.0.60:8899/?k=<六位访问码>`
+
+### NAS 上怎么核对
+
+```bash
+T=$(sudo cat /vol3/@appdata/yunremote/token.txt)
+curl -s -H "X-Token: $T" http://127.0.0.1:8088/api/mesh | python3 -m json.tool
+```
+
+要看到 `running=true`、`net_ready=true`、`net_helper=true`，`net_checked` 是最近一次自检的时间；`last_error` 为空。再看 `ip -br addr show tun0` 应该是 `10.144.144.1/24`，`sudo iptables -S INPUT | grep tun0` 应该有一条 `-d 10.144.144.0/24 -i tun0 -j ACCEPT`。
+
+### 边界说明
+
+- 只放行 `-i tun0 -d 10.144.144.0/24`：虚拟网成员能访问 NAS 的虚拟 IP（8088 面板），但**访问不到** NAS 局域网 IP 上的 SSH(22)、飞牛面板(5666)
+- 公共节点是社区公益节点，不是本项目自建，长期稳定性无保证；面板支持 `/api/mesh/rotate` 换一批节点
+- 组网凭据等同于家里内网的钥匙，`data/mesh.json` 是 0600 权限，别外传
 
 ## 第一次用的顺序
 
@@ -103,7 +156,8 @@ sudo appcenter-cli start yunremote
 | 设备簿 M5 / 体检 M6 / 更新 M7 | 识别码即设备 ID；六项体检定位卡点；版本检查读 GitHub Release |
 | 界面 M8 | Apple HIG + Liquid Glass：分层灰阶、毛玻璃、圆角卡片、矢量线性图标，深/浅色跟随系统；手机宽度自动变底部标签栏 |
 | 桌面壳 | `yunremote-desktop.exe`（被控 + 主控 + 远控 + 内网，有界面），`--background` 后台常驻，关窗进程不停 |
-| 飞牛壳 | 应用包 `yunremote.fpk`：`hub`（会合 / 中继 / 面板）+ `node`（穿透出口），静默无界面，应用中心托管启停与自启 |
+| 飞牛壳 | 应用包 `yunremote.fpk`：`hub`（会合 / 中继 / 面板）+ `node`（穿透出口）+ 组网内核，静默无界面，应用中心托管启停与自启 |
+| 外网组网 M14 | 内嵌 EasyTier 内核 + 社区公共节点；NAS 把 `192.168.0.0/24` 作为子网代理宣告，`hub` 每 30s 自检虚拟网放行规则；手机/异地电脑加入虚拟网就能访问家里内网，不依赖公网 IP 与端口映射，见 `docs/12-外网组网.md` |
 | 手机壳 | PWA：`manifest.webmanifest` + 图标，添加到主屏后像 App 一样全屏；访问受六位访问码保护 |
 | Windows 安装包 | Inno Setup，官方简体中文语言包 + 中文许可页，免管理员；单图标安装、原生窗口、面板内置已实测 |
 
@@ -167,13 +221,14 @@ python tools\build_android.py                      # 出 dist\YunRemote-<ver>-an
 飞牛应用包要装到机器上时，在 NAS 上打一次包（会补 checksum）：
 
 ```bash
-tar -xzf yunremote-0.9.4.fpk -C /tmp/ypkg
+tar -xzf yunremote-1.0.0.fpk -C /tmp/ypkg
 fnpack build -d /tmp/ypkg --nosign          # 出 /tmp/yunremote.fpk
 sudo appcenter-cli install-fpk /tmp/yunremote.fpk -v 3
 ```
 
 ## 版本变化
 
+- **1.0.0**：**外网直通**——NAS 端内嵌 EasyTier 组网内核，把家里 `192.168.0.0/24` 作为子网代理宣告，手机在 4G / 异网 / 公司网加入虚拟网就能直接访问家里内网，不再依赖公网 IP 与端口映射（家宽实测 `8088` 等端口被上游 `503` 拦截，老架构出门必不通）；`hub` 新增 `GET /api/mesh` 与每 30s 的放行自检（`net_ready / net_helper / net_checked`），组网凭据可 `toggle / rotate`；桌面端概览页新增「外网通道」卡片；应用包改用 `config/privilege` 声明 `run-as: root`，安装时自动给组网内核授 TUN 能力、写 sudoers、链放行脚本；修掉启停三处硬伤（子进程继承生命周期锁导致「停止」失效、组网内核残留导致 `11010` 端口冲突、按路径 `pkill` 匹配不到真实进程）
 - **0.9.4**：新增**安卓控制端 App**（`dist/YunRemote-0.9.4-android.apk`，194KB，原生外壳 + 内置控制页，全中文、Apple 风格、跟随系统深浅；局域网发现、设备记忆、在线状态、粘贴链接自动拆分）；桌面端新增无鉴权的 `GET /api/ping`（只回应用名/版本/设备名/开关，供同一 Wi-Fi 发现）；手机端底部标签栏改为单行不换行
 - **0.9.3**：标志改回云朵（更细的体积渐层与柔和投影，桌面/任务栏/侧栏/PWA 图标同一朵）；窗口标题栏跟随系统深浅色（DwmSetWindowAttribute，切主题实时生效）；侧栏节奏收紧，1080p 默认窗口下页脚完整可见；日志区滚动条改成细的深色条；新增 tools\no_shortcut_arrow.ps1 去掉快捷方式左下角小箭头（可 -Restore 还原）
 - **0.9.2**：修小窗口下侧栏页脚被窗口底边裁切（侧栏可自行滚动）、内容区滚动条可见；飞牛端升级需先停应用再重装（`appcenter-cli` 不支持同包原地升级）

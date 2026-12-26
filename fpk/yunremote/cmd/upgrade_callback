@@ -7,4 +7,25 @@ APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
 chmod +x "$(dirname "$0")/../target/bin"/* 2>/dev/null
 chmod +x "${TRIM_APPDEST}/bin"/* 2>/dev/null
 chown -R "$APP_USER:$APP_GROUP" "$VAR" 2>/dev/null
+
+# 升级后二进制被替换：重设 sudoers 链接与 TUN 能力（setcap 不随文件保留）
+BIN_DIR="${TRIM_APPDEST:-}/bin"
+[ -x "${BIN_DIR}/yunremote-net" ] || BIN_DIR="$(cd "$(dirname "$0")/../target/bin" 2>/dev/null && pwd)"
+if [ -n "${BIN_DIR:-}" ] && [ -x "${BIN_DIR}/yunremote-net" ]; then
+  mkdir -p /usr/local/sbin
+  ln -sf "${BIN_DIR}/yunremote-net" /usr/local/sbin/yunremote-net
+  printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/yunremote-net *\n' "$APP_USER" > /etc/sudoers.d/yunremote-net
+  chmod 440 /etc/sudoers.d/yunremote-net
+  if [ -x /usr/sbin/visudo ]; then
+    /usr/sbin/visudo -c >/dev/null 2>&1 || rm -f /etc/sudoers.d/yunremote-net
+  fi
+  echo "升级后已恢复组网放行配置" >> "${VAR}/info.log"
+fi
+SETCAP=""
+[ -x /usr/sbin/setcap ] && SETCAP=/usr/sbin/setcap
+[ -z "$SETCAP" ] && SETCAP="$(command -v setcap 2>/dev/null || true)"
+if [ -f "${BIN_DIR}/easytier-core" ] && [ -n "$SETCAP" ]; then
+  "$SETCAP" cap_net_admin,cap_net_raw+ep "${BIN_DIR}/easytier-core" 2>/dev/null \
+    && echo "升级后已恢复组网内核 TUN 能力" >> "${VAR}/info.log"
+fi
 exit 0

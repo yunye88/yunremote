@@ -401,6 +401,26 @@
           <div class="logs" id="logs">—</div>
         </div>
       </div>
+
+      <div class="card">
+        <h2>外网通道 <span class="hint">手机在外面（4G／别人家 Wi-Fi）也能连本机</span></h2>
+        <div class="grid g2">
+          <div>
+            <div class="kv"><span class="k">通道状态</span><span class="v" id="meshState" style="font-size:13px">读取中…</span></div>
+            <div class="kv" style="margin-top:10px"><span class="k">手机访问地址</span>
+              <span class="v mono copy" id="meshTarget" style="font-size:12.5px;word-break:break-all">—</span></div>
+            <div class="kv" style="margin-top:10px"><span class="k">出口设备</span>
+              <span class="v mono" id="meshExport" style="font-size:12.5px">—</span></div>
+          </div>
+          <div>
+            <p class="muted" style="margin:0 0 12px" id="meshNote">正在向 NAS 询问组网状态…</p>
+            <div class="row">
+              <button class="btn" id="btnMeshCfg">手机连接配置</button>
+              <button class="ghost" id="btnMeshReload">重新检测</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- ========== 设备 ========== -->
@@ -733,7 +753,42 @@
     if(!$('#rdPeer').value) $('#rdPeer').value = state.cfg.peer_code || '';
     renderFwd();
     paintRoots();
+    refreshMesh();
   }
+
+  /* ---------- 外网通道（1.0.0） ---------- */
+  let meshData = null;
+  async function refreshMesh(){
+    const st=$('#meshState'), tg=$('#meshTarget'), ex=$('#meshExport'), nt=$('#meshNote');
+    if(!st) return;
+    const m = await api('/api/mesh');
+    meshData = m;
+    if(!m || m.error || !m.ok){
+      st.textContent = '未就绪';
+      st.style.color = 'var(--bad,#e2554f)';
+      tg.textContent = (m && m.target) ? m.target : '—';
+      ex.textContent = '—';
+      nt.textContent = (m && m.error) ? m.error : '读不到组网状态';
+      return;
+    }
+    st.style.color = '';
+    st.textContent = '已就绪 · 出口 ' + (m.hub||'').replace(/^https?:\/\//,'');
+    tg.textContent = m.target || '—';
+    ex.textContent = (m.export_cidr||'—') + ' · 公共节点 ' + ((m.peers||[]).length) + ' 个';
+    nt.textContent = m.reachable
+      ? '本机面板已在监听 ' + (m.port||8899) + ' 端口。手机装好 EasyTier 并导入配置后，直接打开上面的地址就能远控这台电脑。'
+      : '本机面板还没开始监听，去「设置 → 手机访问」打开后再重新检测。';
+  }
+  $('#btnMeshReload').onclick = ()=>{ const n=$('#meshNote'); if(n) n.textContent='正在检测…'; refreshMesh(); };
+  $('#btnMeshCfg').onclick = async ()=>{
+    const m = meshData || await api('/api/mesh');
+    if(!m || m.error || !m.ok){ alert('还拿不到组网配置：'+((m&&m.error)||'未知原因')); return; }
+    const text = '【雲远程 · 外网通道】\n\n手机访问地址：'+(m.target||'')+'\n出口设备：'+(m.hub||'')+'\n代理网段：'+(m.export_cidr||'')+'\n\n手机装 EasyTier 客户端，导入下面这份配置加入同一张网：\n\n'+(m.toml||'')+'\n\n加入成功后，手机打开上面的「手机访问地址」，输入访问码即可远控这台电脑。';
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      try{ await navigator.clipboard.writeText(text); alert('配置已复制到剪贴板，粘贴到手机上即可。'); return; }catch(e){}
+    }
+    window.prompt('复制下面这段配置到手机：', text);
+  };
 
   /* ---------- 导航 ---------- */
   const titles = {

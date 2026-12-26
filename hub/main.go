@@ -47,7 +47,7 @@ type Status struct {
 
 var (
 	startedAt = time.Now()
-	version   = "0.9.4"
+	version   = "1.0.0"
 	cfgPath   = flag.String("config", "config.json", "配置文件路径")
 	openAfter = flag.Bool("open", false, "启动后自动打开浏览器面板")
 	cfg       Config
@@ -56,6 +56,8 @@ var (
 	// M2 通道的两个服务端组件：会合表与中继配对表
 	sharedRV    = newRendezvous()
 	sharedRelay = newRelayRegistry()
+	// 1.0.0 外网组网内核（EasyTier），懒加载
+	sharedMesh *Mesh
 )
 
 func loadConfig(path string) Config {
@@ -150,6 +152,12 @@ func main() {
 		saveConfig(*cfgPath, cfg)
 	}
 
+	// 1.0.0：拉起外网组网内核。失败不影响面板本身，前端会显示原因。
+	sharedMesh = newMesh(cfg.DataDir, cfg.LANCIDR)
+	if err := sharedMesh.Start(); err != nil {
+		log.Printf("外网组网未启动：%v", err)
+	}
+
 	serve(newMux())
 }
 
@@ -157,6 +165,9 @@ func main() {
 func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	registerRV(mux, sharedRV, sharedRelay)
+	if sharedMesh != nil {
+		registerMesh(mux, sharedMesh)
+	}
 
 	mux.HandleFunc("GET /api/status", guard(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, Status{

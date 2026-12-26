@@ -52,7 +52,8 @@ start_hub() {
   local pid
   pid="$(pid_of "$HUB_PID")"
   if alive "$pid" "$APP_DIR/yunremote-hub"; then return 0; fi
-  env HOME="$VAR" "$APP_DIR/yunremote-hub" -config "$CFG" >> "$LOG" 2>&1 &
+  # 9>&- 很重要：否则子进程继承生命周期锁的句柄，停止时永远抢不到锁
+  env HOME="$VAR" "$APP_DIR/yunremote-hub" -config "$CFG" >> "$LOG" 2>&1 9>&- &
   echo "$!" > "$HUB_PID"
   local i
   for i in $(seq 1 60); do
@@ -77,7 +78,7 @@ start_node() {
   [ -n "$ip" ] || ip="127.0.0.1"
   env HOME="$VAR" "$APP_DIR/yunremote-node" serve \
     -hub "http://${ip}:${HUB_PORT}" -token "$(token)" -udp :43000 \
-    >> "$LOG" 2>&1 &
+    >> "$LOG" 2>&1 9>&- &
   echo "$!" > "$NODE_PID"
   sleep 1
   alive "$(pid_of "$NODE_PID")" "$APP_DIR/yunremote-node" && { log "node 已启动"; return 0; }
@@ -107,13 +108,28 @@ case "${1:-}" in
     exec 9>"$VAR/lifecycle.lock"; flock -w 60 9 || exit 1
     ensure_cfg || exit 1
     chmod +x "$APP_DIR"/* 2>/dev/null
+    # hub 不在时先清掉上次遗留的组网内核，否则新内核会因 11010 端口被占直接退出
+    if ! alive "$(pid_of "$HUB_PID")" "$APP_DIR/yunremote-hub"; then
+      pkill -x easytier-core 2>/dev/null && { log "清理遗留组网内核"; sleep 1; }
+    fi
     start_hub || { stop_one "$NODE_PID" "$APP_DIR/yunremote-node"; exit 1; }
     start_node || { stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"; exit 1; }
     ;;
   stop)
-    exec 9>"$VAR/lifecycle.lock"; flock -w 60 9 || exit 1
+    # 锁住是为了和 start 互斥；万一被历史进程占着也不能拒绝停止，否则面板点"停止"会失效
+    exec 9>"$VAR/lifecycle.lock"
+    flock -w 5 9 || log "生命周期锁被占用，仍继续停止"
     stop_one "$NODE_PID" "$APP_DIR/yunremote-node"
     stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"
+    # 兜底：按进程名清掉本应用的残留进程（含组网内核），避免 11010/8088 端口被占
+    for name in yunremote-hub yunremote-node easytier-core; do
+      pkill -TERM -x "$name" 2>/dev/null
+    done
+    sleep 2
+    for name in yunremote-hub yunremote-node easytier-core; do
+      pkill -KILL -x "$name" 2>/dev/null
+    done
+    rm -f "$HUB_PID" "$NODE_PID"
     ;;
   status)
     status_app && exit 0 || exit 3
