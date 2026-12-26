@@ -1,0 +1,10 @@
+#!/bin/bash
+# 升级后：二进制权限、数据目录归属归位，配置与识别码原样保留
+set -u
+VAR="${TRIM_PKGVAR}"
+APP_USER="${TRIM_USERNAME:-yunremote}"
+APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
+chmod +x "$(dirname "$0")/../target/bin"/* 2>/dev/null
+chmod +x "${TRIM_APPDEST}/bin"/* 2>/dev/null
+chown -R "$APP_USER:$APP_GROUP" "$VAR" 2>/dev/null
+exit 0

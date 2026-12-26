@@ -1,0 +1,124 @@
+#!/bin/bash
+# 雲远程 · 飞牛应用启停入口
+# 只做两件事：起「会合/中继」（hub）和「穿透出口」（node），都可无界面静默跑。
+set -u
+
+# 应用中心调用本脚本时的工作目录/环境变量不一定是 app 目录，
+# 直接按脚本自身位置推：/var/apps/<app>/cmd → /var/apps/<app>/target/bin
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="${CMD_DIR}/../target/bin"
+[ -x "${APP_DIR}/yunremote-hub" ] || APP_DIR="${TRIM_APPDEST}/bin"
+VAR="${TRIM_PKGVAR}"
+CFG="${VAR}/config.json"
+LOG="${VAR}/info.log"
+HUB_PID="${VAR}/hub.pid"
+NODE_PID="${VAR}/node.pid"
+APP_USER="${TRIM_USERNAME:-yunremote}"
+APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
+HUB_PORT="${YUNREMOTE_PORT:-8088}"
+
+mkdir -p "$VAR" 2>/dev/null || exit 1
+
+log() { echo "$(date '+%F %T') - $1" >> "$LOG"; }
+
+token() {
+  sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CFG" 2>/dev/null | head -n1
+}
+
+# pid 活着，且确实是我们的可执行文件（防重启后 pid 复用误判）
+alive() {
+  local pid="${1:-}" bin="$2"
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$pid" 2>/dev/null || return 1
+  tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -Fx -- "$bin" >/dev/null
+}
+
+pid_of() { [ -f "$1" ] && head -n1 "$1" | tr -d '[:space:]'; }
+
+ensure_cfg() {
+  if [ ! -s "$CFG" ]; then
+    local t
+    t="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)"
+    printf '{\n  "listen": ":%s",\n  "data_dir": "%s/data",\n  "lan_cidr": "192.168.0.0/24",\n  "token": "%s"\n}\n' \
+      "$HUB_PORT" "$VAR" "$t" > "$CFG"
+    chown "$APP_USER:$APP_GROUP" "$CFG" 2>/dev/null
+    chmod 600 "$CFG"
+    log "生成配置与随机令牌"
+  fi
+}
+
+# 应用中心就是用应用用户（yunremote）来跑本脚本的，所以别再 runuser 降权
+start_hub() {
+  local pid
+  pid="$(pid_of "$HUB_PID")"
+  if alive "$pid" "$APP_DIR/yunremote-hub"; then return 0; fi
+  env HOME="$VAR" "$APP_DIR/yunremote-hub" -config "$CFG" >> "$LOG" 2>&1 &
+  echo "$!" > "$HUB_PID"
+  local i
+  for i in $(seq 1 60); do
+    if alive "$(pid_of "$HUB_PID")" "$APP_DIR/yunremote-hub" &&
+       curl -fsS -m 2 -H "X-Token: $(token)" "http://127.0.0.1:${HUB_PORT}/api/status" >/dev/null 2>&1; then
+      log "hub 已就绪 :${HUB_PORT}"
+      return 0
+    fi
+    sleep 0.5
+  done
+  log "hub 启动超时"
+  rm -f "$HUB_PID"
+  return 1
+}
+
+start_node() {
+  local pid ip
+  pid="$(pid_of "$NODE_PID")"
+  if alive "$pid" "$APP_DIR/yunremote-node"; then return 0; fi
+  # 用本机内网 IP 注册（写 127.0.0.1 的话，hub 只会记下回环地址，局域网里连不上）
+  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}')"
+  [ -n "$ip" ] || ip="127.0.0.1"
+  env HOME="$VAR" "$APP_DIR/yunremote-node" serve \
+    -hub "http://${ip}:${HUB_PORT}" -token "$(token)" -udp :43000 \
+    >> "$LOG" 2>&1 &
+  echo "$!" > "$NODE_PID"
+  sleep 1
+  alive "$(pid_of "$NODE_PID")" "$APP_DIR/yunremote-node" && { log "node 已启动"; return 0; }
+  log "node 启动失败"
+  return 1
+}
+
+stop_one() {
+  local file="$1" bin="$2" pid i
+  pid="$(pid_of "$file")"
+  if ! alive "$pid" "$bin"; then rm -f "$file"; return 0; fi
+  kill -TERM "$pid" 2>/dev/null
+  for i in $(seq 1 20); do alive "$pid" "$bin" || break; sleep 0.5; done
+  alive "$pid" "$bin" && kill -KILL "$pid" 2>/dev/null
+  rm -f "$file"
+  log "已停止 $(basename "$bin")"
+}
+
+status_app() {
+  ensure_cfg 2>/dev/null
+  alive "$(pid_of "$HUB_PID")" "$APP_DIR/yunremote-hub" &&
+    alive "$(pid_of "$NODE_PID")" "$APP_DIR/yunremote-node"
+}
+
+case "${1:-}" in
+  start)
+    exec 9>"$VAR/lifecycle.lock"; flock -w 60 9 || exit 1
+    ensure_cfg || exit 1
+    chmod +x "$APP_DIR"/* 2>/dev/null
+    start_hub || { stop_one "$NODE_PID" "$APP_DIR/yunremote-node"; exit 1; }
+    start_node || { stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"; exit 1; }
+    ;;
+  stop)
+    exec 9>"$VAR/lifecycle.lock"; flock -w 60 9 || exit 1
+    stop_one "$NODE_PID" "$APP_DIR/yunremote-node"
+    stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"
+    ;;
+  status)
+    status_app && exit 0 || exit 3
+    ;;
+  *)
+    exit 1
+    ;;
+esac

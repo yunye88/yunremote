@@ -14,7 +14,7 @@ import (
 )
 
 // Version 当前版本，发版时改这里与 VERSION。
-const Version = "0.8.3"
+const Version = "0.9.1"
 
 // Forward 一条端口转发：本机 listen → 对方内网 target。
 type Forward struct {
@@ -22,15 +22,6 @@ type Forward struct {
 	Target  string `json:"target"`
 	Enabled bool   `json:"enabled"`
 	Label   string `json:"label,omitempty"`
-}
-
-// CameraCfg 一路摄像头：从摄像头把流录到本机磁盘（飞牛上就是 /vol1/1000/camera/<name>）。
-type CameraCfg struct {
-	Name       string `json:"name"`
-	URL        string `json:"url"`                   // rtsp://user:pass@ip:554/stream
-	Dir        string `json:"dir,omitempty"`         // 留空用默认目录
-	SegmentSec int    `json:"segment_sec,omitempty"` // 每段多长，默认 300 秒
-	Enabled    bool   `json:"enabled"`
 }
 
 // Config 桌面端与节点端的配置。
@@ -67,9 +58,6 @@ type Config struct {
 	// 连线码直连（不经过会合服务器，两边人工交换连码）
 	LinkListen string `json:"link_listen,omitempty"` // 本机直连端口，默认 :43100
 	LinkCode   string `json:"link_code,omitempty"`   // 上次填的对方连码，只为省得每次重填
-
-	// 摄像头录像（飞牛节点用）
-	Cameras []CameraCfg `json:"cameras"`
 }
 
 // DialCode 主控端要连的识别码：填了「对方识别码」就按它连，没填就连自己（自测/单机待命）。

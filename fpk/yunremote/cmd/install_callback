@@ -1,0 +1,52 @@
+#!/bin/bash
+# 安装后：准备数据目录、令牌；尽量沿用旧的手工部署配置与识别码，避免桌面端要重绑。
+set -u
+VAR="${TRIM_PKGVAR}"
+APP_USER="${TRIM_USERNAME:-yunremote}"
+APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
+CFG="${VAR}/config.json"
+
+mkdir -p "$VAR" || exit 1
+
+# 令牌：优先沿用旧配置里的，保证桌面端已填的令牌继续有效
+if [ ! -s "$CFG" ]; then
+  if [ -r /opt/yunremote/config.json ]; then
+    cp /opt/yunremote/config.json "$CFG" 2>/dev/null && echo "沿用旧配置 /opt/yunremote/config.json" >> "${VAR}/info.log"
+  fi
+fi
+if [ ! -s "$CFG" ]; then
+  t="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)"
+  printf '{\n  "listen": ":8088",\n  "data_dir": "%s/data",\n  "lan_cidr": "192.168.0.0/24",\n  "token": "%s"\n}\n' "$VAR" "$t" > "$CFG"
+fi
+# 数据目录必须落在应用自己的 var 里（旧手工配置里是 ./data）
+if command -v python3 >/dev/null 2>&1; then
+  python3 - "$CFG" "$VAR" <<'PYEOF'
+import json, sys
+p, var = sys.argv[1], sys.argv[2]
+d = json.load(open(p, encoding="utf-8"))
+d["data_dir"] = var + "/data"
+d["listen"] = d.get("listen") or ":8088"
+json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+PYEOF
+fi
+chmod 600 "$CFG" 2>/dev/null
+
+sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CFG" | head -n1 > "${VAR}/token.txt"
+
+# 识别码：沿用旧的（手工部署时生成的），否则桌面端要把这台机器重新绑定
+ID_DIR="${VAR}/.config/yunremote"
+mkdir -p "$ID_DIR"
+for old in /home/yun/.config/yunremote/identity.dat /root/.config/yunremote/identity.dat; do
+  if [ -s "$old" ] && [ ! -s "$ID_DIR/identity.dat" ]; then
+    cp "$old" "$ID_DIR/identity.dat" 2>/dev/null && echo "沿用旧识别码 $old" >> "${VAR}/info.log"
+  fi
+done
+mkdir -p "${VAR}/data"
+
+chown -R "$APP_USER:$APP_GROUP" "$VAR" 2>/dev/null
+find "$VAR" -type d -exec chmod 700 {} + 2>/dev/null
+find "$VAR" -type f -exec chmod 600 {} + 2>/dev/null
+chmod 755 "${VAR}/data" 2>/dev/null
+
+echo "雲远程已安装。访问令牌：$(cat "${VAR}/token.txt" 2>/dev/null)" >> "${VAR}/info.log"
+exit 0

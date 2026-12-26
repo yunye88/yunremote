@@ -123,7 +123,9 @@ def main() -> int:
     for pkg, name, (goos, goarch, out) in jobs:
         info = PACKAGES[pkg]
         env = dict(os.environ, GOOS=goos, GOARCH=goarch, CGO_ENABLED="0",
-                   PATH=os.path.dirname(GO) + os.pathsep + os.environ.get("PATH", ""))
+                   PATH=os.path.dirname(GO) + os.pathsep + os.environ.get("PATH", ""),
+                   # 国内直连 proxy.golang.org 会超时，go-winres 这类 go run 的工具链就装不下来
+                   GOPROXY=os.environ.get("GOPROXY") or "https://goproxy.cn,direct")
         if goos == "windows" and info.get("winres"):
             if not make_syso(info, goarch, version, env):
                 print(f"[{pkg}:{name}] 图标资源生成失败（不影响功能，产物将没有自定义图标）")

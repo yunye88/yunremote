@@ -304,7 +304,6 @@ func (a *App) Routes() http.Handler {
 	}))
 
 	a.registerRD(mux)
-	a.registerCam(mux)
 	a.registerXfer(mux)
 	a.registerClip(mux)
 	a.registerLink(mux)

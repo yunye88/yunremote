@@ -110,49 +110,4 @@ func RegisterDevice(ctx context.Context, hub, token, code, name, platform string
 	return nil
 }
 
-// CamClip 一段录像。
-type CamClip struct {
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-	Mod  int64  `json:"mod"`
-}
-
-// CamEntry 一路摄像头的录像概览（数据在飞牛上，读自面板接口）。
-type CamEntry struct {
-	Name  string    `json:"name"`
-	Files int       `json:"files"`
-	Bytes int64     `json:"bytes"`
-	Last  string    `json:"last,omitempty"`
-	Clips []CamClip `json:"clips"`
-}
-
-// GetCameras 读飞牛上的摄像头录像清单。
-func GetCameras(ctx context.Context, hub, token string) (root string, cams []CamEntry, err error) {
-	resp, err := hubDo(ctx, http.MethodGet, strings.TrimRight(hub, "/")+"/api/cam/list", token, nil)
-	if err != nil {
-		return "", nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusUnauthorized {
-		return "", nil, fmt.Errorf("令牌不对")
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", nil, fmt.Errorf("面板返回 %d", resp.StatusCode)
-	}
-	var out struct {
-		Root    string     `json:"root"`
-		Cameras []CamEntry `json:"cameras"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", nil, err
-	}
-	return out.Root, out.Cameras, nil
-}
-
-// CamFileURL 拼出回放地址（带令牌，浏览器直接塞给 <video> 用）。
-func CamFileURL(hub, token, cam, file string) string {
-	return strings.TrimRight(hub, "/") + "/api/cam/file?cam=" + urlQueryEscape(cam) +
-		"&file=" + urlQueryEscape(file) + "&token=" + urlQueryEscape(token)
-}
-
 func urlQueryEscape(s string) string { return url.QueryEscape(s) }
