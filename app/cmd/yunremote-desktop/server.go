@@ -155,6 +155,21 @@ func (a *App) applyForwards(ctx context.Context, cfg core.Config) {
 func (a *App) Routes() http.Handler {
 	mux := http.NewServeMux()
 
+	// 手机 App 在同一 Wi-Fi 里找电脑时用：只回「我是雲远程、什么版本、能不能连」，
+	// 不含识别码/令牌/目录，所以放行在访问码之前；扫描端拿到它就不必猜端口。
+	mux.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		cfg := a.cfg
+		name := cfg.DeviceName
+		lan := cfg.LanOn
+		a.mu.Unlock()
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		writeJSON(w, 200, map[string]any{
+			"app": "yunremote", "kind": "desktop", "version": core.Version,
+			"name": name, "lan": lan,
+		})
+	})
+
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		a.writeState(w)
 	})
@@ -315,6 +330,10 @@ func (a *App) Routes() http.Handler {
 // 只在本机用的人感觉不到这层，打开「允许手机访问」才需要输六位数。
 func (a *App) gateLAN(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/ping" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if isLoopback(r.RemoteAddr) {
 			next.ServeHTTP(w, r)
 			return
