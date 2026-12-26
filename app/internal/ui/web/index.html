@@ -87,7 +87,11 @@
     box-shadow:var(--shadow),var(--inner);
     backdrop-filter:blur(44px) saturate(200%);
     -webkit-backdrop-filter:blur(44px) saturate(200%);
+    /* 窗口不高时（1080p 非最大化）侧栏内容会比面板高，允许自己滚，别把页脚挤出面板 */
+    overflow-y:auto;overflow-x:hidden;scrollbar-width:none;
   }
+  .side::-webkit-scrollbar{width:0;height:0}
+  .side>*{flex:none}
   .brand{display:flex;align-items:center;gap:11px;padding:4px 8px 14px}
   .logo{
     width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;
@@ -132,6 +136,11 @@
 
   /* ---------- 主区 ---------- */
   main{min-width:0;display:flex;flex-direction:column;gap:16px;overflow:auto;padding:2px 2px 20px}
+  /* 内容比窗口高时给出可见的细滚动条，避免「卡片被切一半」像渲染坏了 */
+  main::-webkit-scrollbar{width:10px;height:10px}
+  main::-webkit-scrollbar-thumb{background:rgba(130,145,165,.30);border-radius:10px;border:3px solid transparent;background-clip:content-box}
+  main::-webkit-scrollbar-thumb:hover{background:rgba(130,145,165,.5);background-clip:content-box}
+  main::-webkit-scrollbar-track{background:transparent}
   main::-webkit-scrollbar{width:10px}
   main::-webkit-scrollbar-thumb{background:rgba(120,130,150,.28);border-radius:10px;border:3px solid transparent;background-clip:content-box}
 
