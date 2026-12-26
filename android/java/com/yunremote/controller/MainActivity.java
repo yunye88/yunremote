@@ -2,9 +2,11 @@ package com.yunremote.controller;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.BroadcastReceiver;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -30,8 +32,17 @@ public class MainActivity extends Activity {
     private boolean dark;
     private LinearLayout deviceBox;
     private TextView deviceCount;
+    private TextView meshState;
+    private TextView meshBtn;
     private String version = "";
     private final java.util.Map<String, TextView> statusMap = new java.util.HashMap<String, TextView>();
+    private boolean receiverOn = false;
+
+    private final BroadcastReceiver meshReceiver = new BroadcastReceiver() {
+        public void onReceive(Context c, Intent i) {
+            refreshMesh();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle b) {
@@ -53,10 +64,51 @@ public class MainActivity extends Activity {
         if (d != dark) {
             dark = d;
             buildUi();
-            return;
+        } else {
+            Ui.systemBars(this, dark);
+            refreshDevices();
         }
-        Ui.systemBars(this, dark);
-        refreshDevices();
+        registerMesh();
+        refreshMesh();
+    }
+
+    @Override
+    protected void onPause() {
+        if (receiverOn) {
+            try {
+                unregisterReceiver(meshReceiver);
+            } catch (Throwable ignored) {
+            }
+            receiverOn = false;
+        }
+        super.onPause();
+    }
+
+    private void registerMesh() {
+        if (receiverOn) return;
+        try {
+            IntentFilter f = new IntentFilter(MeshVpnService.ACTION_STATE);
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(meshReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(meshReceiver, f);
+            }
+            receiverOn = true;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == Mesh.REQ_VPN) {
+            if (res == RESULT_OK) {
+                Mesh.start(this);
+            } else {
+                Ui.toast(this, "没有拿到 VPN 授权，外网通道开不起来");
+            }
+            refreshMesh();
+        }
     }
 
     // ---------------- 界面 ----------------
@@ -75,6 +127,8 @@ public class MainActivity extends Activity {
         col.addView(brandRow());
         Ui.spacer(col, Ui.dp(this, 18));
         col.addView(heroCard());
+        Ui.spacer(col, Ui.dp(this, 14));
+        col.addView(meshCard());
         Ui.spacer(col, Ui.dp(this, 26));
 
         LinearLayout head = Ui.row(this);
@@ -314,6 +368,116 @@ public class MainActivity extends Activity {
             }
         });
         return row;
+    }
+
+    // ---------------- 外网通道 ----------------
+
+    private View meshCard() {
+        LinearLayout box = Ui.column(this);
+        box.setBackground(Ui.round(Ui.card(dark), Ui.dp(this, 20), Ui.line(dark),
+                Math.max(1, Ui.dp(this, 0.5f))));
+        int p = Ui.dp(this, 16);
+        box.setPadding(p, p, p, p);
+
+        LinearLayout head = Ui.row(this);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        TextView title = Ui.label(this, "外网通道", 14.5f, Ui.text(dark), true);
+        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        meshState = Ui.label(this, "", 12f, Ui.sub(dark), false);
+        head.addView(meshState);
+        box.addView(head, hlp);
+
+        TextView sub = Ui.label(this,
+                "不用连 Wi-Fi。手机和家里电脑进同一个虚拟局域网，4G 下打开直接连 192.168.0.x。",
+                12f, Ui.sub(dark), false);
+        sub.setLineSpacing(Ui.dp(this, 3), 1f);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 6);
+        box.addView(sub, slp);
+
+        meshBtn = Ui.label(this, "开启", 14f, 0xFFFFFFFF, true);
+        meshBtn.setGravity(Gravity.CENTER);
+        meshBtn.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        meshBtn.setClickable(true);
+        meshBtn.setFocusable(true);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = Ui.dp(this, 12);
+        meshBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                toggleMesh();
+            }
+        });
+        box.addView(meshBtn, blp);
+        return box;
+    }
+
+    private void toggleMesh() {
+        if (Mesh.on(this)) {
+            Mesh.stop(this);
+            refreshMesh();
+            return;
+        }
+        if (!Mesh.libReady()) {
+            Ui.toast(this, "这台手机的架构没打包组网内核");
+            return;
+        }
+        Intent prep = Mesh.authIntent(this);
+        if (prep != null) {
+            startActivityForResult(prep, Mesh.REQ_VPN);
+            return;
+        }
+        Mesh.start(this);
+        refreshMesh();
+    }
+
+    private void refreshMesh() {
+        if (meshState == null || meshBtn == null) return;
+        final boolean on = Mesh.on(this);
+        String err = Mesh.lastError(this);
+        if (!on) {
+            meshState.setText(err.length() > 0 ? "未连接" : "未开启");
+            meshState.setTextColor(err.length() > 0 ? Ui.DANGER : Ui.sub(dark));
+            meshBtn.setText("开启");
+            meshBtn.setTextColor(0xFFFFFFFF);
+            meshBtn.setBackground(Ui.ripple(0x33FFFFFF, Ui.dp(this, 15),
+                    Ui.gradient(0xFF43A0FF, Ui.ACCENT_DEEP, Ui.dp(this, 15))));
+            meshBtn.setContentDescription("开启外网通道");
+            if (err.length() > 0) {
+                meshBtn.setText("重新开启");
+            }
+            return;
+        }
+        meshState.setText("连接中…");
+        meshState.setTextColor(Ui.sub(dark));
+        meshBtn.setText("关闭");
+        meshBtn.setTextColor(Ui.text(dark));
+        meshBtn.setBackground(Ui.ripple(dark ? 0x1FFFFFFF : 0x14000000, Ui.dp(this, 14),
+                Ui.round(Ui.cardAlt(dark), Ui.dp(this, 14), Ui.line(dark),
+                        Math.max(1, Ui.dp(this, 0.5f)))));
+        meshBtn.setContentDescription("关闭外网通道");
+        new Thread(new Runnable() {
+            public void run() {
+                final org.json.JSONObject st = Mesh.status();
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (meshState == null) return;
+                        if (!Mesh.on(MainActivity.this)) return;
+                        if (st.optBoolean("running", false)) {
+                            String ip = st.optString("ip", Mesh.ip(MainActivity.this));
+                            meshState.setText("已连接 · " + ip);
+                            meshState.setTextColor(0xFF34C759);
+                        } else {
+                            String e = st.optString("error", "");
+                            meshState.setText(e.length() > 0 ? "未连上" : "正准备…");
+                            meshState.setTextColor(e.length() > 0 ? Ui.DANGER : Ui.sub(dark));
+                        }
+                    }
+                });
+            }
+        }, "mesh-status").start();
     }
 
     private View footer() {

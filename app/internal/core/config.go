@@ -14,7 +14,7 @@ import (
 )
 
 // Version 当前版本，发版时改这里与 VERSION。
-const Version = "1.0.0"
+const Version = "2.0.0"
 
 // Forward 一条端口转发：本机 listen → 对方内网 target。
 type Forward struct {

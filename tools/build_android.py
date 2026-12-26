@@ -89,7 +89,11 @@ def main() -> int:
     shutil.copytree(AND / "res", BUILD / "res", dirs_exist_ok=True)
     shutil.copytree(AND / "java", BUILD / "src", dirs_exist_ok=True)
     manifest = BUILD / "AndroidManifest.xml"
-    shutil.copy2(AND / "AndroidManifest.xml", manifest)
+    # aapt2 的 --version-code 不会覆盖 manifest 里已写死的值，这里直接改临时副本
+    xml = (AND / "AndroidManifest.xml").read_text(encoding="utf-8")
+    xml = re.sub(r'android:versionCode="[^"]*"', f'android:versionCode="{vcode}"', xml)
+    xml = re.sub(r'android:versionName="[^"]*"', f'android:versionName="{ver}"', xml)
+    manifest.write_text(xml, encoding="utf-8")
 
     # 1) 资源
     run([BT / "aapt2.exe", "compile", "--dir", BUILD / "res", "-o", BUILD / "res.zip"])
@@ -128,9 +132,24 @@ def main() -> int:
         return 1
     print(f"classes.dex {dex.stat().st_size / 1024:.0f}KB")
 
-    # 4) 把 dex 塞进 apk（aapt2 只放了资源）
+    # 4) 把 dex 与原生库塞进 apk（aapt2 只放了资源）
+    libdir = AND / "lib"
+    sos = sorted(libdir.rglob("*.so")) if libdir.exists() else []
     with zipfile.ZipFile(apk_unsigned, "a") as z:
         z.write(dex, "classes.dex")
+        for so in sos:
+            entry = "lib/" + so.parent.name + "/" + so.name
+            # 原样存储：系统按页直接映射，压缩过反而每次启动都要解一次
+            zi = zipfile.ZipInfo(entry, date_time=(1980, 1, 1, 0, 0, 0))
+            zi.compress_type = zipfile.ZIP_STORED
+            zi.external_attr = 0o644 << 16
+            z.writestr(zi, so.read_bytes())
+    if sos:
+        mb = sum(s.stat().st_size for s in sos) / 1048576
+        print(f"原生库 {len(sos)} 个（{mb:.1f}MB）："
+              + ", ".join(f"{s.parent.name}/{s.name}" for s in sos))
+    else:
+        print("提示：android/lib 下没有 .so，这个包不含组网内核，只能走局域网")
 
     # 5) 对齐 + 签名
     aligned = BUILD / "aligned.apk"
