@@ -140,6 +140,7 @@ rd/                   远控：多屏截屏、缩放、JPEG、输入注入（纯
 xfer/                 文件：列目录、下载、上传（自带路径边界与原子落盘）
 clip/                 剪贴板：纯文本 get/set（Windows 走 user32）
 hub/                  管理面板与会合/中继服务（Go）
+android/              安卓控制端（Java + 系统控件，无第三方依赖；res/ 图标由脚本生成）
 fpk/yunremote/        飞牛应用包源目录（manifest / config / cmd / app / 图标）
 installer/            Windows 安装包脚本（Inno Setup，全中文）
 packaging/            旧的 systemd 单元（手工部署用，已被应用包取代）
@@ -154,7 +155,14 @@ $env:GOPROXY="https://goproxy.cn,direct"
 python tools\build.py hub id peer desktop node     # 出二进制到 dist/
 python tools\build_installer.py                    # 出 Windows 安装包
 python tools\gen_fpk.py                            # 出飞牛包源目录 + dist\yunremote-<ver>.fpk
+python tools\build_ui.py                           # 出原生外壳 ui\YunRemote.UI.exe
+python tools\make_android_icons.py                 # 出安卓各尺寸图标（云朵，与桌面图标同源）
+python tools\build_android.py                      # 出 dist\YunRemote-<ver>-android.apk
 ```
+
+安卓端不用 Gradle：`aapt2` 出资源与 `R.java` → `javac`（JDK 8）→ `d8` 转 dex → `zipalign` → `apksigner`，四步都在 `tools/build_android.py` 里。默认找 `C:\Tools\android-sdk`（`build-tools/34.0.0` + `platforms/android-34`），可用环境变量 `ANDROID_SDK` 覆盖；`d8` 与 `apksigner` 需要 JDK 11+（默认吃 `C:\Tools\jdk17`，可用 `JAVA17_HOME` 指定）。
+
+签名密钥在本地 `android/keystore/yunremote.jks`（不进仓库，请自行备份）。脚本发现没有会自动生成一副；**换了密钥就必须先卸载旧版再装**，否则系统会报签名冲突。
 
 飞牛应用包要装到机器上时，在 NAS 上打一次包（会补 checksum）：
 
