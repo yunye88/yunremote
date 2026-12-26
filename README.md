@@ -9,7 +9,7 @@
 
 ## 安装（Windows 预览版）
 
-下载 [`YunRemote-Setup-0.8.1.exe`](https://github.com/yunye88/yunremote/releases/download/v0.8.1/YunRemote-Setup-0.8.1.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-0.8.3.exe`](https://github.com/yunye88/yunremote/releases/download/v0.8.3/YunRemote-Setup-0.8.3.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个入口：**雲远程**。原来并排的三个图标已经收进一个程序里 ——
 
