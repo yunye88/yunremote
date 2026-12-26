@@ -74,3 +74,6 @@ installer/LICENSE-page.txt
 # WebView2 SDK 解包目录（本地编译用，不进仓库）
 build/webview2/
 
+
+# 构建中间产物：go-winres 生成的资源段
+*.syso

@@ -49,6 +49,8 @@ PACKAGES = {
         "pkg": "./cmd/yunremote-desktop",
         # GUI 子系统：双击不再弹黑框控制台，日志写到 %LOCALAPPDATA%\YunRemote\logs
         "gui": True,
+        # 把 installer/icon.ico 与版本信息塞进 exe（任务栏、Alt+Tab、文件属性都靠它）
+        "winres": True,
         "targets": {
             "windows": ("windows", "amd64", "yunremote-desktop.exe"),
         },
@@ -74,6 +76,36 @@ def magic(path: pathlib.Path) -> str:
     return head.hex()
 
 
+def make_syso(info, goarch, version, env):
+    """给 Windows 产物塞图标和版本信息（资源段由 go-winres 生成 rsrc_windows_*.syso）。
+
+    Go 自己不会把 .ico 编进 exe，任务栏、Alt+Tab、文件属性里就只能看到默认图标。
+    syso 是构建中间产物，不进仓库（.gitignore 里有 *.syso），每次构建重新生成。
+    """
+    icon = ROOT / "installer" / "icon.ico"
+    if not icon.exists():
+        return False
+    ver = ".".join((version.split(".") + ["0", "0", "0", "0"])[:4])
+    cmd = [GO, "run", "github.com/tc-hib/go-winres@v0.3.3", "simply",
+           "--arch", goarch,
+           "--icon", str(icon),
+           "--manifest", "gui" if info.get("gui") else "cli",
+           "--product-name", "雲远程", "--file-description", "雲远程",
+           "--original-filename", "yunremote.exe",
+           "--product-version", ver, "--file-version", ver,
+           "--copyright", "AGPL-3.0 · yunye"]
+    # 生成 syso 的工具本身要在本机跑，不能带 GOOS/GOARCH：带上时 go run 会去执行
+    # 交叉编译产物，结果什么都不写出来（踩过这个坑，白折腾一轮）
+    env2 = {k: v for k, v in env.items() if k not in ("GOOS", "GOARCH")}
+    # syso 必须落在包的源码目录里，go build 才认；落到模块根（app/）等于没写
+    pkgdir = info["dir"] / info.get("pkg", ".").lstrip("./")
+    r = subprocess.run(cmd, cwd=pkgdir, env=env2, capture_output=True, text=True)
+    if r.returncode:
+        print(r.stdout[-400:], r.stderr[-400:])
+        return False
+    return True
+
+
 def main() -> int:
     args = sys.argv[1:] or ["hub", "id"]
     jobs = []
@@ -92,6 +124,9 @@ def main() -> int:
         info = PACKAGES[pkg]
         env = dict(os.environ, GOOS=goos, GOARCH=goarch, CGO_ENABLED="0",
                    PATH=os.path.dirname(GO) + os.pathsep + os.environ.get("PATH", ""))
+        if goos == "windows" and info.get("winres"):
+            if not make_syso(info, goarch, version, env):
+                print(f"[{pkg}:{name}] 图标资源生成失败（不影响功能，产物将没有自定义图标）")
         ld = "-s -w"
         if info.get("gui") and goos == "windows":
             ld += " -H=windowsgui"
