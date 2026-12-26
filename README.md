@@ -9,7 +9,7 @@
 
 ## 安装（Windows 预览版）
 
-下载 [`YunRemote-Setup-0.8.0.exe`](https://github.com/yunye88/yunremote/releases/download/v0.8.0/YunRemote-Setup-0.8.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-0.8.1.exe`](https://github.com/yunye88/yunremote/releases/download/v0.8.1/YunRemote-Setup-0.8.1.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个入口：**雲远程**。原来并排的三个图标已经收进一个程序里 ——
 
@@ -23,6 +23,14 @@
 2. 「设置 → 本机作为被控」打开「允许别人连进来」；要让人远程操作就再打开「允许看画面」「允许操作鼠标键盘」
 3. 「设置 → 手机访问」打开后重启软件，手机同一 Wi-Fi 下打开面板给的地址（带访问码）即可远控或看摄像头
 4. 「远控」页填对方识别码 → 开始观看
+
+### 双击之后会发生什么
+
+0.8.1 起双击 **雲远程** 直接出主界面，**不会再弹黑框控制台**，也不会因为多双击几次报端口冲突：
+
+- 程序是 GUI 子系统，没有控制台窗口；日志写到 `%LOCALAPPDATA%\YunRemote\logs\desktop.log`（超 2 MB 自动滚一份 `.1`）
+- 已有实例在跑时，再双击只会把现有窗口调到前面，不会再起第二套服务
+- 窗口没出来先看上面那份日志；也可以用浏览器直接开 `http://127.0.0.1:8899/` 核对内核是否活着
 
 卸载不删 `%LOCALAPPDATA%\YunRemote\identity.dat` —— 识别码是设备凭据，不随安装目录走。
 

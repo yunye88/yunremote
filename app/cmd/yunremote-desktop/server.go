@@ -60,6 +60,7 @@ func (a *App) logf(format string, args ...any) {
 	}
 	a.mu.Unlock()
 	fmt.Println(line)
+	appendLogFile(line)
 }
 
 // Start 按配置把待命、代理、转发都挂起来。返回时后台任务已在跑。
