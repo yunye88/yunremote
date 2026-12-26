@@ -32,6 +32,54 @@ static class Win32
 
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(IntPtr h, int cmd);
+
+    [DllImport("user32.dll")]
+    public static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+
+    // 标题栏跟随系统深浅色：Win10 2004+ / Win11 用 20，早期预览版是 19
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+}
+
+static class Theme
+{
+    // 深色下窗口对接色；浅色沿用原来的灰白
+    public const int DarkArgb = 0x0B0D11;
+    public const int LightArgb = 0xF2F3F7;
+
+    /// <summary>系统「应用」是深色吗。读注册表，比 WinRT 的 UISettings 稳，也不用等 COM。</summary>
+    public static bool IsDark()
+    {
+        try
+        {
+            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+            {
+                if (k == null) return false;
+                object v = k.GetValue("AppsUseLightTheme");
+                if (v == null) return false;
+                return Convert.ToInt32(v) == 0;
+            }
+        }
+        catch { return false; }
+    }
+
+    public static Color Back(bool dark)
+    {
+        return dark ? Color.FromArgb(11, 13, 17) : Color.FromArgb(242, 243, 247);
+    }
+
+    /// <summary>把窗口标题栏刷成深/浅，失败就静默（旧系统没有这个属性）。</summary>
+    public static void ApplyTitleBar(IntPtr hwnd, bool dark)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        int v = dark ? 1 : 0;
+        try { Win32.DwmSetWindowAttribute(hwnd, 20, ref v, sizeof(int)); } catch { }
+        try { Win32.DwmSetWindowAttribute(hwnd, 19, ref v, sizeof(int)); } catch { }
+    }
 }
 
 static class Program
@@ -77,6 +125,10 @@ class MainForm : Form
     WebView2 web;
     NotifyIcon tray;
     bool reallyQuit;
+    bool darkMode;
+
+    const uint WM_SETTINGCHANGE = 0x001A;
+    const uint WM_THEMECHANGED = 0x031A;
 
     // 窗口和托盘图标：先找 exe 同目录的 icon.ico（安装包会放一份在 ui\ 下），
     // 再退到编进 exe 资源里的那个。ExtractAssociatedIcon 在部分机器上会返回
@@ -109,7 +161,8 @@ class MainForm : Form
         Height = 800;
         MinimumSize = new Size(920, 640);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(242, 243, 247);
+        darkMode = Theme.IsDark();
+        BackColor = Theme.Back(darkMode);
         Icon = LoadAppIcon();
 
         web = new WebView2();
@@ -118,8 +171,20 @@ class MainForm : Form
 
         Load += OnLoaded;
         FormClosing += OnClosing;
+        HandleCreated += delegate { Theme.ApplyTitleBar(Handle, darkMode); };
 
         BuildTray();
+    }
+
+    /// <summary>系统切换深浅色时重新刷标题栏与窗口底色，不用重启程序。</summary>
+    void SyncTheme()
+    {
+        bool dark = Theme.IsDark();
+        if (dark == darkMode) return;
+        darkMode = dark;
+        Theme.ApplyTitleBar(Handle, dark);
+        BackColor = Theme.Back(dark);
+        if (web != null) web.DefaultBackgroundColor = Theme.Back(dark);
     }
 
     void BuildTray()
@@ -162,7 +227,7 @@ class MainForm : Form
             st.IsZoomControlEnabled = false;
             st.IsPasswordAutosaveEnabled = false;
             st.IsGeneralAutofillEnabled = false;
-            web.DefaultBackgroundColor = Color.FromArgb(242, 243, 247);
+            web.DefaultBackgroundColor = Theme.Back(darkMode);
 
             // 站内不开新窗口：外链一律用系统浏览器打开
             web.CoreWebView2.NewWindowRequested += delegate(object s2, CoreWebView2NewWindowRequestedEventArgs a)
@@ -193,6 +258,13 @@ class MainForm : Form
         if (m.Msg == (int)Program.WM_SHOWME)
         {
             ShowFromTray();
+            return;
+        }
+        // 系统主题变了（设置里切深浅色），标题栏要跟上，别一半深一半浅
+        if (m.Msg == (int)WM_SETTINGCHANGE || m.Msg == (int)WM_THEMECHANGED)
+        {
+            base.WndProc(ref m);
+            try { SyncTheme(); } catch { }
             return;
         }
         base.WndProc(ref m);
