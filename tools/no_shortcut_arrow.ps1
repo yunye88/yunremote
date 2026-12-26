@@ -1,11 +1,15 @@
 ﻿# 去掉桌面/开始菜单快捷方式左下角那个小箭头（当前用户有效，可还原）
 #
-#   powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1           # 去掉箭头
-#   powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  # 还原
+#   pwsh -File tools\no_shortcut_arrow.ps1            # 去掉箭头
+#   pwsh -File tools\no_shortcut_arrow.ps1 -Restore   # 还原
 #
-# 原理：Shell Icons 的 29 号图标就是快捷方式叠加箭头，把它指向一张全透明的 ico，
-# 箭头就没了。这是全用户级设置，桌面、开始菜单、任务栏的快捷方式一起变；
-# 每次改完要重启 explorer 才生效（会闪一下任务栏，开着的程序不受影响）。
+# 原理：Shell Icons 的 29 号图标就是快捷方式叠加的那枚小箭头，把它指向一张全透明的 ico，
+# 箭头就没了。这是当前用户级的设置，桌面、开始菜单、任务栏的快捷方式一起变。
+#
+# 两个坑（都踩过）：
+#   1) 透明 ico 必须带 16/24/32/48 这些小尺寸。只给一张 256 的，Shell 取叠加图标时
+#      加载失败会直接退回默认箭头，看着像「设置没生效」。这里手工写 ICO 结构，塞多尺寸 PNG。
+#   2) 改完必须清图标缓存再重启 explorer，光 ie4uinit -show 不够。
 param([switch]$Restore)
 
 $ErrorActionPreference = "Stop"
@@ -15,10 +19,43 @@ $blank = Join-Path $dir "blank.ico"
 $bak = Join-Path $dir "shellicons-29.txt"
 
 function Restart-Explorer {
-    Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 800
-    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-    Start-Sleep -Milliseconds 1200
+    taskkill /F /IM explorer.exe 2>$null | Out-Null
+    Start-Sleep -Milliseconds 1500
+    Get-ChildItem (Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Explorer") -Filter "iconcache*.db" -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+    Start-Process explorer.exe
+    Start-Sleep -Milliseconds 2500
+    ie4uinit.exe -show 2>$null | Out-Null
+}
+
+function New-BlankIco([string]$path) {
+    Add-Type -AssemblyName System.Drawing
+    $sizes = 16, 24, 32, 48, 64, 128, 256
+    $pngs = @()
+    foreach ($s in $sizes) {
+        $bmp = New-Object System.Drawing.Bitmap $s, $s
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.Clear([System.Drawing.Color]::Transparent)
+        $ms = New-Object System.IO.MemoryStream
+        $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+        $pngs += , $ms.ToArray()
+        $g.Dispose(); $bmp.Dispose(); $ms.Dispose()
+    }
+    $fs = [System.IO.File]::Create($path)
+    $bw = New-Object System.IO.BinaryWriter $fs
+    $bw.Write([UInt16]0); $bw.Write([UInt16]1); $bw.Write([UInt16]$sizes.Count)
+    $offset = 6 + 16 * $sizes.Count
+    for ($i = 0; $i -lt $sizes.Count; $i++) {
+        $s = $sizes[$i]
+        $b = if ($s -ge 256) { 0 } else { $s }
+        $bw.Write([byte]$b); $bw.Write([byte]$b)
+        $bw.Write([byte]0); $bw.Write([byte]0)
+        $bw.Write([UInt16]1); $bw.Write([UInt16]32)
+        $bw.Write([UInt32]$pngs[$i].Length); $bw.Write([UInt32]$offset)
+        $offset += $pngs[$i].Length
+    }
+    foreach ($p in $pngs) { $bw.Write($p) }
+    $bw.Flush(); $bw.Dispose(); $fs.Dispose()
 }
 
 if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
@@ -48,21 +85,11 @@ if (-not (Test-Path $bak)) {
     Write-Host "原值已备份到 $bak"
 }
 
-# 生成一张 256×256 全透明的 ico
-if (-not (Test-Path $blank)) {
-    Add-Type -AssemblyName System.Drawing
-    $bmp = New-Object System.Drawing.Bitmap 256, 256
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.Clear([System.Drawing.Color]::Transparent)
-    $ico = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
-    $fs = [System.IO.File]::Create($blank)
-    $ico.Save($fs)
-    $fs.Close()
-    $g.Dispose(); $bmp.Dispose()
-}
+New-BlankIco $blank
+Write-Host "透明图标已生成：$blank ($((Get-Item $blank).Length) 字节)"
 
 if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
 New-ItemProperty -Path $key -Name "29" -Value $blank -PropertyType String -Force | Out-Null
-Write-Host "已指向透明图标：$blank"
+Write-Host "Shell Icons\29 -> $blank"
 Restart-Explorer
-Write-Host "完成。标题栏/桌面会闪一下是正常的。"
+Write-Host "完成。任务栏会闪一下是正常的。"
