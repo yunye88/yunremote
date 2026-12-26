@@ -1,0 +1,315 @@
+# -*- coding: utf-8 -*-
+"""生成飞牛 fnOS 应用包源目录（fpk/yunremote），并打出 dist/yunremote-<ver>.fpk。
+
+飞牛的应用包 .fpk 就是 tar.gz：根目录放 manifest / config / cmd / app / ICON*.PNG。
+官方更稳的做法是在飞牛上用 fnpack build 打包（会自动补 checksum、签名），
+本脚本产出的 tar.gz 用于本地自查，正式包用 fnpack 在 NAS 上打。
+"""
+import io, os, shutil, subprocess, tarfile, sys, json
+
+ROOT = r"E:\个人存储\远程链接\yunremote"
+VER = io.open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
+SRC = os.path.join(ROOT, "fpk", "yunremote")
+BIN = os.path.join(SRC, "app", "bin")
+cmd_dir = os.path.join(SRC, "cmd")
+conf_dir = os.path.join(SRC, "config")
+
+for d in (BIN, cmd_dir, conf_dir, os.path.join(SRC, "wizard"), os.path.join(SRC, "app")):
+    os.makedirs(d, exist_ok=True)
+
+def w(rel, text, mode=0o644):
+    p = os.path.join(SRC, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    data = text.replace("\r\n", "\n").encode("utf-8")
+    with open(p, "wb") as f:
+        f.write(data)
+    os.chmod(p, mode)
+
+# ---------------- manifest ----------------
+w("manifest", f"""appname         = yunremote
+version         = {VER}
+display_name    = 雲远程
+desc            = 雲远程是一套自托管的远程控制与内网穿透：装在本机后静默运行，负责让手机或异地电脑连回家里的机器，并把家里的服务映射出去。全部中文，作者 雲晔，开源 AGPL-3.0。访问令牌见应用数据目录里的 config.json 与 token.txt。
+platform        = x86
+os_min_version  = 1.1.3100
+source          = thirdparty
+maintainer      = 雲晔
+maintainer_url  = https://github.com/yunye88/yunremote
+distributor     = 雲晔
+ctl_stop        = true
+checkport       = false
+disable_authorization_path = false
+""")
+
+w("config/privilege", """{
+    "defaults":
+    {
+        "run-as": "package"
+    }
+}
+""")
+w("config/resource", "{}\n")
+
+# ---------------- cmd/main ----------------
+w("cmd/main", r"""#!/bin/bash
+# 雲远程 · 飞牛应用启停入口
+# 只做两件事：起「会合/中继」（hub）和「穿透出口」（node），都可无界面静默跑。
+set -u
+
+# 应用中心调用本脚本时的工作目录/环境变量不一定是 app 目录，
+# 直接按脚本自身位置推：/var/apps/<app>/cmd → /var/apps/<app>/target/bin
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="${CMD_DIR}/../target/bin"
+[ -x "${APP_DIR}/yunremote-hub" ] || APP_DIR="${TRIM_APPDEST}/bin"
+VAR="${TRIM_PKGVAR}"
+CFG="${VAR}/config.json"
+LOG="${VAR}/info.log"
+HUB_PID="${VAR}/hub.pid"
+NODE_PID="${VAR}/node.pid"
+APP_USER="${TRIM_USERNAME:-yunremote}"
+APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
+HUB_PORT="${YUNREMOTE_PORT:-8088}"
+
+mkdir -p "$VAR" 2>/dev/null || exit 1
+
+log() { echo "$(date '+%F %T') - $1" >> "$LOG"; }
+
+token() {
+  sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CFG" 2>/dev/null | head -n1
+}
+
+# pid 活着，且确实是我们的可执行文件（防重启后 pid 复用误判）
+alive() {
+  local pid="${1:-}" bin="$2"
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$pid" 2>/dev/null || return 1
+  tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -Fx -- "$bin" >/dev/null
+}
+
+pid_of() { [ -f "$1" ] && head -n1 "$1" | tr -d '[:space:]'; }
+
+ensure_cfg() {
+  if [ ! -s "$CFG" ]; then
+    local t
+    t="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)"
+    printf '{\n  "listen": ":%s",\n  "data_dir": "%s/data",\n  "lan_cidr": "192.168.0.0/24",\n  "token": "%s"\n}\n' \
+      "$HUB_PORT" "$VAR" "$t" > "$CFG"
+    chown "$APP_USER:$APP_GROUP" "$CFG" 2>/dev/null
+    chmod 600 "$CFG"
+    log "生成配置与随机令牌"
+  fi
+}
+
+# 应用中心就是用应用用户（yunremote）来跑本脚本的，所以别再 runuser 降权
+start_hub() {
+  local pid
+  pid="$(pid_of "$HUB_PID")"
+  if alive "$pid" "$APP_DIR/yunremote-hub"; then return 0; fi
+  env HOME="$VAR" "$APP_DIR/yunremote-hub" -config "$CFG" >> "$LOG" 2>&1 &
+  echo "$!" > "$HUB_PID"
+  local i
+  for i in $(seq 1 60); do
+    if alive "$(pid_of "$HUB_PID")" "$APP_DIR/yunremote-hub" &&
+       curl -fsS -m 2 -H "X-Token: $(token)" "http://127.0.0.1:${HUB_PORT}/api/status" >/dev/null 2>&1; then
+      log "hub 已就绪 :${HUB_PORT}"
+      return 0
+    fi
+    sleep 0.5
+  done
+  log "hub 启动超时"
+  rm -f "$HUB_PID"
+  return 1
+}
+
+start_node() {
+  local pid ip
+  pid="$(pid_of "$NODE_PID")"
+  if alive "$pid" "$APP_DIR/yunremote-node"; then return 0; fi
+  # 用本机内网 IP 注册（写 127.0.0.1 的话，hub 只会记下回环地址，局域网里连不上）
+  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}')"
+  [ -n "$ip" ] || ip="127.0.0.1"
+  env HOME="$VAR" "$APP_DIR/yunremote-node" serve \
+    -hub "http://${ip}:${HUB_PORT}" -token "$(token)" -udp :43000 \
+    >> "$LOG" 2>&1 &
+  echo "$!" > "$NODE_PID"
+  sleep 1
+  alive "$(pid_of "$NODE_PID")" "$APP_DIR/yunremote-node" && { log "node 已启动"; return 0; }
+  log "node 启动失败"
+  return 1
+}
+
+stop_one() {
+  local file="$1" bin="$2" pid i
+  pid="$(pid_of "$file")"
+  if ! alive "$pid" "$bin"; then rm -f "$file"; return 0; fi
+  kill -TERM "$pid" 2>/dev/null
+  for i in $(seq 1 20); do alive "$pid" "$bin" || break; sleep 0.5; done
+  alive "$pid" "$bin" && kill -KILL "$pid" 2>/dev/null
+  rm -f "$file"
+  log "已停止 $(basename "$bin")"
+}
+
+status_app() {
+  ensure_cfg 2>/dev/null
+  alive "$(pid_of "$HUB_PID")" "$APP_DIR/yunremote-hub" &&
+    alive "$(pid_of "$NODE_PID")" "$APP_DIR/yunremote-node"
+}
+
+case "${1:-}" in
+  start)
+    exec 9>"$VAR/lifecycle.lock"; flock -w 60 9 || exit 1
+    ensure_cfg || exit 1
+    chmod +x "$APP_DIR"/* 2>/dev/null
+    start_hub || { stop_one "$NODE_PID" "$APP_DIR/yunremote-node"; exit 1; }
+    start_node || { stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"; exit 1; }
+    ;;
+  stop)
+    exec 9>"$VAR/lifecycle.lock"; flock -w 60 9 || exit 1
+    stop_one "$NODE_PID" "$APP_DIR/yunremote-node"
+    stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"
+    ;;
+  status)
+    status_app && exit 0 || exit 3
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+""", 0o755)
+
+# ---------------- 安装/升级/卸载回调 ----------------
+w("cmd/install_init", """#!/bin/bash
+# 安装前检查：只允许 x86_64 机器
+[ "$(uname -m)" = "x86_64" ] || { echo "本包只支持 x86_64（飞牛常见机型）"; exit 1; }
+exit 0
+""", 0o755)
+
+w("cmd/install_callback", r"""#!/bin/bash
+# 安装后：准备数据目录、令牌；尽量沿用旧的手工部署配置与识别码，避免桌面端要重绑。
+set -u
+VAR="${TRIM_PKGVAR}"
+APP_USER="${TRIM_USERNAME:-yunremote}"
+APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
+CFG="${VAR}/config.json"
+
+mkdir -p "$VAR" || exit 1
+
+# 令牌：优先沿用旧配置里的，保证桌面端已填的令牌继续有效
+if [ ! -s "$CFG" ]; then
+  if [ -r /opt/yunremote/config.json ]; then
+    cp /opt/yunremote/config.json "$CFG" 2>/dev/null && echo "沿用旧配置 /opt/yunremote/config.json" >> "${VAR}/info.log"
+  fi
+fi
+if [ ! -s "$CFG" ]; then
+  t="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)"
+  printf '{\n  "listen": ":8088",\n  "data_dir": "%s/data",\n  "lan_cidr": "192.168.0.0/24",\n  "token": "%s"\n}\n' "$VAR" "$t" > "$CFG"
+fi
+# 数据目录必须落在应用自己的 var 里（旧手工配置里是 ./data）
+if command -v python3 >/dev/null 2>&1; then
+  python3 - "$CFG" "$VAR" <<'PYEOF'
+import json, sys
+p, var = sys.argv[1], sys.argv[2]
+d = json.load(open(p, encoding="utf-8"))
+d["data_dir"] = var + "/data"
+d["listen"] = d.get("listen") or ":8088"
+json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+PYEOF
+fi
+chmod 600 "$CFG" 2>/dev/null
+
+sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CFG" | head -n1 > "${VAR}/token.txt"
+
+# 识别码：沿用旧的（手工部署时生成的），否则桌面端要把这台机器重新绑定
+ID_DIR="${VAR}/.config/yunremote"
+mkdir -p "$ID_DIR"
+for old in /home/yun/.config/yunremote/identity.dat /root/.config/yunremote/identity.dat; do
+  if [ -s "$old" ] && [ ! -s "$ID_DIR/identity.dat" ]; then
+    cp "$old" "$ID_DIR/identity.dat" 2>/dev/null && echo "沿用旧识别码 $old" >> "${VAR}/info.log"
+  fi
+done
+mkdir -p "${VAR}/data"
+
+chown -R "$APP_USER:$APP_GROUP" "$VAR" 2>/dev/null
+find "$VAR" -type d -exec chmod 700 {} + 2>/dev/null
+find "$VAR" -type f -exec chmod 600 {} + 2>/dev/null
+chmod 755 "${VAR}/data" 2>/dev/null
+
+echo "雲远程已安装。访问令牌：$(cat "${VAR}/token.txt" 2>/dev/null)" >> "${VAR}/info.log"
+exit 0
+""", 0o755)
+
+w("cmd/upgrade_init", """#!/bin/bash
+exit 0
+""", 0o755)
+
+w("cmd/upgrade_callback", r"""#!/bin/bash
+# 升级后：二进制权限、数据目录归属归位，配置与识别码原样保留
+set -u
+VAR="${TRIM_PKGVAR}"
+APP_USER="${TRIM_USERNAME:-yunremote}"
+APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
+chmod +x "$(dirname "$0")/../target/bin"/* 2>/dev/null
+chmod +x "${TRIM_APPDEST}/bin"/* 2>/dev/null
+chown -R "$APP_USER:$APP_GROUP" "$VAR" 2>/dev/null
+exit 0
+""", 0o755)
+
+w("cmd/uninstall_init", """#!/bin/bash
+exit 0
+""", 0o755)
+
+w("cmd/uninstall_callback", """#!/bin/bash
+# 卸载：只收尾进程与锁，数据目录（令牌、识别码）留在 @appdata 里，重装可继续用
+set -u
+rm -f "${TRIM_PKGVAR}/hub.pid" "${TRIM_PKGVAR}/node.pid" "${TRIM_PKGVAR}/lifecycle.lock" 2>/dev/null
+exit 0
+""", 0o755)
+
+w("cmd/config_init", """#!/bin/bash
+exit 0
+""", 0o755)
+w("cmd/config_callback", """#!/bin/bash
+exit 0
+""", 0o755)
+
+# ---------------- 二进制 ----------------
+env = dict(os.environ)
+env.update({"GOOS": "linux", "GOARCH": "amd64", "CGO_ENABLED": "0",
+            "GOPROXY": "https://goproxy.cn,direct", "GOFLAGS": "-mod=mod"})
+go = r"C:\Tools\go\bin\go.exe"
+
+def build(pkg_dir, out_name):
+    out = os.path.join(BIN, out_name)
+    r = subprocess.run([go, "build", "-trimpath", "-ldflags", "-s -w", "-o", out, "."],
+                       cwd=os.path.join(ROOT, pkg_dir), env=env, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout, r.stderr)
+        sys.exit("build failed: " + pkg_dir)
+    print("built", out_name, os.path.getsize(out) // 1024, "KB")
+
+build("hub", "yunremote-hub")
+build(os.path.join("app", "cmd", "yunremote-node"), "yunremote-node")
+
+# ---------------- 图标 ----------------
+from PIL import Image
+ico = Image.open(os.path.join(ROOT, "dist", "icon-1024.png")).convert("RGBA")
+ico.resize((256, 256), Image.LANCZOS).save(os.path.join(SRC, "ICON_256.PNG"))
+ico.resize((64, 64), Image.LANCZOS).save(os.path.join(SRC, "ICON.PNG"))
+print("icons ok")
+
+# ---------------- 本地自查用 tar.gz（与 fpk 同构） ----------------
+dist = os.path.join(ROOT, "dist")
+os.makedirs(dist, exist_ok=True)
+tar_path = os.path.join(dist, "yunremote-%s.fpk" % VER)
+with tarfile.open(tar_path, "w:gz") as tf:
+    for base, dirs, files in os.walk(SRC):
+        dirs.sort()
+        for name in sorted(files):
+            full = os.path.join(base, name)
+            rel = os.path.relpath(full, SRC).replace("\\", "/")
+            ti = tf.gettarinfo(full, arcname=rel)
+            ti.uid = ti.gid = 0
+            ti.uname = ti.gname = "root"
+            with open(full, "rb") as f:
+                tf.addfile(ti, f)
+print("fpk(tar.gz):", tar_path, os.path.getsize(tar_path) // 1024, "KB")

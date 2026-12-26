@@ -1,0 +1,5 @@
+#!/bin/bash
+# 卸载：只收尾进程与锁，数据目录（令牌、识别码）留在 @appdata 里，重装可继续用
+set -u
+rm -f "${TRIM_PKGVAR}/hub.pid" "${TRIM_PKGVAR}/node.pid" "${TRIM_PKGVAR}/lifecycle.lock" 2>/dev/null
+exit 0

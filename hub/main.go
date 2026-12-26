@@ -33,7 +33,6 @@ type Config struct {
 	WGEndpoint   string `json:"wg_endpoint"`
 	LANCIDR      string `json:"lan_cidr"`
 	Token        string `json:"token"`
-	CamRoot      string `json:"cam_root"` // 摄像头录像根目录，默认 /vol1/1000/camera
 }
 
 type Status struct {
@@ -48,7 +47,7 @@ type Status struct {
 
 var (
 	startedAt = time.Now()
-	version   = "0.8.3"
+	version   = "0.9.1"
 	cfgPath   = flag.String("config", "config.json", "配置文件路径")
 	openAfter = flag.Bool("open", false, "启动后自动打开浏览器面板")
 	cfg       Config
@@ -158,7 +157,6 @@ func main() {
 func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	registerRV(mux, sharedRV, sharedRelay)
-	registerCam(mux)
 
 	mux.HandleFunc("GET /api/status", guard(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, Status{

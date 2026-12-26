@@ -6,7 +6,7 @@
 ; 不要改成 compiler:Languages\ChineseSimplified.isl，那台机器上通常没有这个文件。
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.8.3"
+  #define MyAppVersion "0.9.1"
 #endif
 
 #define MyAppName "雲远程"
@@ -70,7 +70,6 @@ Source: "..\docs\04-身份模块.md"; DestDir: "{app}\docs"; Flags: ignoreversio
 Source: "..\docs\05-通道.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\06-客户端与内网.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\07-远控.md"; DestDir: "{app}\docs"; Flags: ignoreversion
-Source: "..\docs\08-摄像头.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
 [InstallDelete]
 ; 0.7.0 起三个图标合成一个：清掉老版本留下的两个独立快捷方式
@@ -86,7 +85,7 @@ Name: "{group}\雲远程"; Filename: "{app}\yunremote-desktop.exe"; IconFilename
 Name: "{group}\身份模块说明"; Filename: "{app}\docs\04-身份模块.md"
 Name: "{group}\通道模块说明"; Filename: "{app}\docs\05-通道.md"
 Name: "{group}\客户端与内网说明"; Filename: "{app}\docs\06-客户端与内网.md"
-Name: "{group}\远控与摄像头说明"; Filename: "{app}\docs\07-远控.md"
+Name: "{group}\远控说明"; Filename: "{app}\docs\07-远控.md"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\雲远程"; Filename: "{app}\yunremote-desktop.exe"; IconFilename: "{app}\assets\icon.ico"; WorkingDir: "{app}"; Comment: "雲远程"; Tasks: desktopicon
 

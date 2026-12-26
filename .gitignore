@@ -77,3 +77,8 @@ build/webview2/
 
 # 构建中间产物：go-winres 生成的资源段
 *.syso
+
+# 飞牛应用包：二进制与临时产物不入库，图标要保留
+fpk/yunremote/app/bin/
+!fpk/yunremote/ICON.PNG
+!fpk/yunremote/ICON_256.PNG

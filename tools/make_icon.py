@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_ICO = ROOT / "installer" / "icon.ico"
@@ -21,11 +21,6 @@ BASE = 1024
 C1 = (0x3B, 0xA2, 0xFF)
 C2 = (0x0A, 0x68, 0xF0)
 C3 = (0x0A, 0x4F, 0xD0)
-FONT_CANDIDATES = [
-    r"C:\Windows\Fonts\msyhbd.ttc",   # 微软雅黑 Bold
-    r"C:\Windows\Fonts\msyh.ttc",
-    r"C:\Windows\Fonts\simhei.ttf",
-]
 
 # 160deg：从左上偏上往右下
 DIR = (math.sin(math.radians(160 - 90)), math.cos(math.radians(160 - 90)))
@@ -103,18 +98,36 @@ def render(size: int) -> Image.Image:
     shade = shade.filter(ImageFilter.GaussianBlur(s * 0.05))
     grad = Image.composite(Image.new("RGBA", (s, s), (0, 0, 30, 255)), grad, shade)
 
-    # 白色「雲」——字要留白，别顶到边；小尺寸放大一点，16px 才还认得出是个字
-    ratio = 0.50 if size >= 48 else 0.62
-    font = pick_font(int(s * ratio))
-    layer = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    ld = ImageDraw.Draw(layer)
-    # 不做投影：字下压一层深色模糊会把「雨」里那几道竖缝糊死，小尺寸直接变一团
-    ld.text((s / 2, s / 2), "雲", font=font, fill=(255, 255, 255, 255), anchor="mm")
-    grad.alpha_composite(layer)
+    # 图形标志：一条斜向连线，两端各一个圆点（近端小而远端点大）
+    # —— 不用文字，16px 下也还认得出是两个点连起来，缩到托盘图标不糊
+    grad.alpha_composite(draw_mark(s, scale=1.12 if size <= 24 else 1.0))
 
     mask = squircle_mask(s)
     grad.putalpha(mask)
     return grad.resize((size, size), Image.LANCZOS)
+
+
+# 标志的几何比例，和界面里的内联 SVG（index.html 的 .logo svg）保持一致：
+# 一个实心点 + 两道同心圆弧（向东北方向散开）= 「从这里发出去」，
+# 小尺寸下就是「点 + 弧」，比文字和细线条都扛得住缩放。
+MARK_CENTER = (0.375, 0.625, 0.108)   # 圆点 圆心x, 圆心y, 半径
+MARK_ARCS = (0.225, 0.345)          # 两道弧的半径
+MARK_STROKE = 0.088                 # 弧的线宽
+
+
+def draw_mark(s: int, color=(255, 255, 255, 255), scale: float = 1.0) -> Image.Image:
+    layer = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    cx0, cy0, r0 = MARK_CENTER
+    cx = ((cx0 - 0.5) * scale + 0.5) * s
+    cy = ((cy0 - 0.5) * scale + 0.5) * s
+    rr = r0 * scale * s
+    d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=color)
+    w = max(1, round(MARK_STROKE * scale * s))
+    for r in MARK_ARCS:
+        rad = r * scale * s
+        d.arc([cx - rad, cy - rad, cx + rad, cy + rad], start=-90, end=0, fill=color, width=w)
+    return layer
 
 
 def main() -> int:
