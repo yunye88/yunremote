@@ -82,3 +82,6 @@ build/webview2/
 fpk/yunremote/app/bin/
 !fpk/yunremote/ICON.PNG
 !fpk/yunremote/ICON_256.PNG
+
+# 安卓签名密钥留在本地，不进公开仓库（换签名后需先卸载旧版）
+android/keystore/
