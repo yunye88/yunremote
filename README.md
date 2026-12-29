@@ -22,7 +22,7 @@
 
 ### Windows
 
-下载 [`YunRemote-Setup-3.1.0.exe`](https://github.com/yunye88/yunremote/releases/download/v3.1.0/YunRemote-Setup-3.1.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-3.1.2.exe`](https://github.com/yunye88/yunremote/releases/download/v3.1.2/YunRemote-Setup-3.1.2.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个图标：**雲远程**。原来并排的几个入口已经收进一个程序里 ——
 
@@ -40,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 
 ### 飞牛 NAS（fnOS）
 
-应用中心 → 手动安装 → 选 `yunremote-3.1.0.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
+应用中心 → 手动安装 → 选 `yunremote-3.1.2.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
 
 装完的效果：
 
@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 命令行安装（没有图形界面时）：
 
 ```bash
-sudo appcenter-cli install-fpk yunremote-3.1.0.fpk -v 3
+sudo appcenter-cli install-fpk yunremote-3.1.2.fpk -v 3
 sudo appcenter-cli start yunremote
 ```
 
@@ -251,7 +251,7 @@ python tools\build_android.py                      # 出 dist\YunRemote-<ver>-an
 飞牛应用包要装到机器上时，在 NAS 上打一次包（会补 checksum）：
 
 ```bash
-tar -xzf yunremote-3.1.0.fpk -C /tmp/ypkg
+tar -xzf yunremote-3.1.2.fpk -C /tmp/ypkg
 fnpack build -d /tmp/ypkg --nosign          # 出 /tmp/yunremote.fpk
 sudo appcenter-cli install-fpk /tmp/yunremote.fpk -v 3
 ```
