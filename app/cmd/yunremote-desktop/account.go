@@ -52,11 +52,68 @@ func (c *acctCache) invalidate() {
 	c.mu.Unlock()
 }
 
-// acct 取账号相关配置（只读快照）。
+// acctBasePick 「内网优先、外网兜底」选中的地址，带 30 秒缓存，避免每个请求都探一遍。
+type acctBasePick struct {
+	mu   sync.Mutex
+	base string
+	at   time.Time
+	wan  bool
+}
+
+var acctBaseCache = &acctBasePick{}
+
+// acctBase 决定这次请求打哪儿：先探内网地址的 /api/health（2 秒超时），通就用内网；
+// 不通再看有没有配外网域名，有就走外网。两条都不通时仍然返回内网地址，让错误信息说人话。
+func (a *App) acctBase() (base string, wan bool) {
+	a.mu.Lock()
+	lan := strings.TrimRight(strings.TrimSpace(a.cfg.AccountURL), "/")
+	ext := strings.TrimRight(strings.TrimSpace(a.cfg.AccountURLWAN), "/")
+	a.mu.Unlock()
+
+	acctBaseCache.mu.Lock()
+	if acctBaseCache.base != "" && time.Since(acctBaseCache.at) < 30*time.Second &&
+		(acctBaseCache.base == lan || acctBaseCache.base == ext) {
+		base, wan = acctBaseCache.base, acctBaseCache.wan
+		acctBaseCache.mu.Unlock()
+		return base, wan
+	}
+	acctBaseCache.mu.Unlock()
+
+	probe := func(u string) bool {
+		if u == "" {
+			return false
+		}
+		cl := &http.Client{Timeout: 2 * time.Second}
+		resp, err := cl.Get(u + "/api/health")
+		if err != nil {
+			return false
+		}
+		io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		resp.Body.Close()
+		return resp.StatusCode < 400
+	}
+
+	switch {
+	case probe(lan):
+		base, wan = lan, false
+	case probe(ext):
+		base, wan = ext, true
+	default:
+		base, wan = lan, false
+	}
+
+	acctBaseCache.mu.Lock()
+	acctBaseCache.base, acctBaseCache.at, acctBaseCache.wan = base, time.Now(), wan
+	acctBaseCache.mu.Unlock()
+	return base, wan
+}
+
+// acct 取账号相关配置（只读快照）。地址取「内网优先、外网兜底」的结果。
 func (a *App) acct() (url, token, user string) {
+	base, _ := a.acctBase()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.cfg.AccountURL, a.cfg.AccountToken, a.cfg.AccountUser
+	return base, a.cfg.AccountToken, a.cfg.AccountUser
 }
 
 // saveAcct 把登录结果写回配置并落盘。
@@ -176,39 +233,54 @@ func (a *App) registerAccount(mux *http.ServeMux) {
 		a.mu.Lock()
 		cfg := a.cfg
 		a.mu.Unlock()
+		activeBase, activeWAN := a.acctBase()
 		writeJSON(w, 200, map[string]any{
-			"ok":        true,
-			"url":       cfg.AccountURL,
-			"user":      cfg.AccountUser,
-			"role":      cfg.AccountRole,
+			"ok":         true,
+			"url":        cfg.AccountURL,
+			"url_wan":    cfg.AccountURLWAN,
+			"user":       cfg.AccountUser,
+			"role":       cfg.AccountRole,
 			"expires_at": cfg.AccountExp,
-			"token_set": cfg.AccountToken != "",
+			"token_set":  cfg.AccountToken != "",
+			"active":     activeBase,
+			"active_wan": activeWAN,
 		})
 	})
 
 	mux.HandleFunc("POST /api/account/settings", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			URL string `json:"url"`
+			URL    string `json:"url"`
+			URLWAN string `json:"url_wan"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			writeJSON(w, 400, map[string]string{"error": "参数错误"})
 			return
 		}
 		url := strings.TrimSpace(in.URL)
-		if url != "" && !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			writeJSON(w, 400, map[string]string{"error": "账号服务地址要以 http:// 或 https:// 开头"})
-			return
+		wan := strings.TrimSpace(in.URLWAN)
+		for _, u := range []string{url, wan} {
+			if u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+				writeJSON(w, 400, map[string]string{"error": "账号服务地址要以 http:// 或 https:// 开头"})
+				return
+			}
 		}
 		a.mu.Lock()
-		a.cfg.AccountURL = strings.TrimRight(url, "/")
+		if url != "" {
+			a.cfg.AccountURL = strings.TrimRight(url, "/")
+		}
+		a.cfg.AccountURLWAN = strings.TrimRight(wan, "/")
 		cfg := a.cfg
 		a.mu.Unlock()
 		acctDevCache.invalidate()
+		acctBaseCache.mu.Lock()
+		acctBaseCache.base, acctBaseCache.at = "", time.Time{}
+		acctBaseCache.mu.Unlock()
 		if err := cfg.Save(); err != nil {
 			writeJSON(w, 500, map[string]string{"error": "保存失败：" + err.Error()})
 			return
 		}
-		writeJSON(w, 200, map[string]any{"ok": true, "url": cfg.AccountURL})
+		base, useWAN := a.acctBase()
+		writeJSON(w, 200, map[string]any{"ok": true, "url": cfg.AccountURL, "url_wan": cfg.AccountURLWAN, "active": base, "active_wan": useWAN})
 	})
 
 	mux.HandleFunc("POST /api/account/login", func(w http.ResponseWriter, r *http.Request) {

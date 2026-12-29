@@ -14,7 +14,7 @@ import (
 )
 
 // Version 当前版本，发版时改这里与 VERSION。
-const Version = "3.1.0"
+const Version = "3.1.1"
 
 // Forward 一条端口转发：本机 listen → 对方内网 target。
 type Forward struct {
@@ -60,7 +60,8 @@ type Config struct {
 	LinkCode   string `json:"link_code,omitempty"`   // 上次填的对方连码，只为省得每次重填
 
 	// 账号服务（3.1）：登录、设备簿、授权、会话都在这台机器上
-	AccountURL   string `json:"account_url,omitempty"`   // 账号服务地址，默认飞牛上的 :8090
+	AccountURL   string `json:"account_url,omitempty"`   // 账号服务地址（内网），默认飞牛上的 :8090
+	AccountURLWAN string `json:"account_url_wan,omitempty"` // 账号服务外网地址（子域名反代），内网连不上时自动改走这条
 	AccountToken string `json:"account_token,omitempty"` // 登录换来的令牌（只存令牌，不存口令）
 	AccountUser  string `json:"account_user,omitempty"`  // 登录的账号名
 	AccountRole  string `json:"account_role,omitempty"`  // admin / user

@@ -833,13 +833,16 @@
       <div class="card">
         <h2>登录账号 <span class="hint">账号库是飞牛上的一个独立服务，口令只换令牌，不落本机配置</span></h2>
         <div class="row">
-          <label class="field" style="flex:1;min-width:250px">账号服务地址
+          <label class="field" style="flex:1;min-width:230px">内网地址
             <input type="text" id="acctURL" placeholder="http://192.168.0.21:8090" autocomplete="off">
           </label>
-          <label class="field" style="min-width:150px">账号
+          <label class="field" style="flex:1;min-width:230px">外网地址（子域名）
+            <input type="text" id="acctURLWAN" placeholder="https://yun.nas00.cn:8443" autocomplete="off">
+          </label>
+          <label class="field" style="min-width:140px">账号
             <input type="text" id="acctUserIn" placeholder="用户名" autocomplete="username">
           </label>
-          <label class="field" style="min-width:150px">口令
+          <label class="field" style="min-width:140px">口令
             <input type="password" id="acctPassIn" placeholder="口令" autocomplete="current-password">
           </label>
         </div>
@@ -849,6 +852,7 @@
           <button class="ghost" id="btnAcctSaveURL">只保存地址</button>
           <span class="muted" id="acctLoginNote">库里还没有账号时点「建第一个管理员」，建出来的就是管理员。</span>
         </div>
+        <div class="muted" style="margin-top:8px" id="acctRoute">在家里走内网、出门自动切外网：先探内网地址，通了就用内网，不通再走填的域名。</div>
       </div>
 
       <div class="card">
@@ -1712,6 +1716,10 @@
     acct = a;
     const on = !!a.logged_in;
     if($('#acctURL')) $('#acctURL').value = a.url || '';
+    if($('#acctURLWAN')) $('#acctURLWAN').value = a.url_wan || '';
+    if($('#acctRoute')) $('#acctRoute').textContent = a.active
+      ? ('当前走：' + (a.active_wan ? '外网 ' : '内网 ') + a.active + (a.url_wan ? '。内网能通就自动回内网，不通再切外网。' : '。没填外网地址，出门时连不上账号服务。'))
+      : '在家里走内网、出门自动切外网：先探内网地址，通了就用内网，不通再走填的域名。';
     if($('#acctUserVal')) $('#acctUserVal').textContent = on ? (a.user||'—') : '未登录';
     if($('#acctRoleVal')) $('#acctRoleVal').textContent = on ? (a.role==='admin'?'管理员':'普通账号') : '—';
     if($('#acctExpVal')) $('#acctExpVal').textContent = on ? fmtTime(a.expires_at) : '—';
@@ -1818,8 +1826,9 @@
 
   if($('#btnAcctSaveURL')) $('#btnAcctSaveURL').onclick = async ()=>{
     const url = ($('#acctURL').value||'').trim();
-    const r = await api('/api/account/settings', {method:'POST', body:JSON.stringify({url})});
-    acctNote(r.ok ? ('地址已保存：' + r.url) : (r.error||'保存失败'));
+    const url_wan = ($('#acctURLWAN').value||'').trim();
+    const r = await api('/api/account/settings', {method:'POST', body:JSON.stringify({url, url_wan})});
+    acctNote(r.ok ? ('地址已保存：' + (r.active||url) + (r.url_wan ? '（外网兜底：' + r.url_wan + '）' : '')) : (r.error||'保存失败'));
     refresh();
   };
   if($('#btnAcctLogin')) $('#btnAcctLogin').onclick = async ()=>{

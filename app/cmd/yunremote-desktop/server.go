@@ -453,6 +453,7 @@ func (a *App) writeState(w http.ResponseWriter) {
 	}
 	// 令牌不进界面：只说「有没有登录」，界面要操作就走 /api/account/*
 	acctSet := cfg.AccountToken != ""
+	acctBaseActive, acctBaseWAN := a.acctBase()
 	cfg.AccountToken = ""
 	writeJSON(w, 200, map[string]any{
 		"version":    core.Version,
@@ -461,7 +462,9 @@ func (a *App) writeState(w http.ResponseWriter) {
 		"platform":   runtime.GOOS,
 		"config":     cfg,
 		"account": map[string]any{
-			"url": cfg.AccountURL, "user": cfg.AccountUser, "role": cfg.AccountRole,
+			"url": cfg.AccountURL, "url_wan": cfg.AccountURLWAN,
+			"active": acctBaseActive, "active_wan": acctBaseWAN,
+			"user": cfg.AccountUser, "role": cfg.AccountRole,
 			"expires_at": cfg.AccountExp, "logged_in": acctSet,
 		},
 		"serve_on":   serveOn,
