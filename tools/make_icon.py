@@ -1,11 +1,14 @@
 """生成雲远程应用图标（icon.ico）—— 云朵标志。
 
-设计：
-  · 底：苹果那套连续圆角（超椭圆 n=4.6），160deg 蓝渐变 #3ba2ff → #0a68f0 → #0a4fd0
-  · 图：一朵由三个圆 + 圆角底座布尔并集出来的云，不是文字，也不是 WiFi 那种弧线
-  · 细节：云身自上而下白 → 淡蓝的体积渐变、左侧高光、底部一圈内阴影、云下一层柔和投影
+设计（3.0 版，重做）：
+  · 底：苹果那套连续圆角（超椭圆 n=4.6），160deg 蓝渐变 #54b8ff → #0a6be8 → #0a56c4（Apple 系统色）
+  · 图：**一条三次贝塞尔闭合的云轮廓**（单峰 + 左肩 + 平底圆角），
+        不是「三个圆 + 一块底座」拼出来的 —— 那种拼法在 64px 以下是糊成一团的西兰花。
+  · 远近：主云之外再放一朵 0.62 倍的小云（远端那台机器），纯白 60% 透明度，
+          靠大小与深浅做出「云后面还有一朵」。小云会被自动淡出，不改几何。
+  · 体积：云身自上而下白 → 淡蓝的体积渐变、左上高光、底部接触暗部、云下一层柔和投影。
 
-尺寸与几何都集中在本文件的 SHAPES 里；界面侧栏用的 SVG 由同一个几何打印出来
+几何都集中在 CLOUD_SEGS / BIG / SMALL 里；界面与 README 用的 SVG 由同一套数据打印
 （main() 里会把 <svg> 片段写到 dist/mark.svg），保证桌面图标和界面里是同一朵云。
 """
 from __future__ import annotations
@@ -20,44 +23,105 @@ OUT_ICO = ROOT / "installer" / "icon.ico"
 OUT_PNG = ROOT / "dist" / "icon-1024.png"
 OUT_SVG = ROOT / "dist" / "mark.svg"
 
-BASE = 1024
-C1 = (0x3B, 0xA2, 0xFF)
-C2 = (0x0A, 0x68, 0xF0)
-C3 = (0x0A, 0x4F, 0xD0)
+# ---- 配色：Apple 系统色 ----
+C1 = (0x54, 0xB8, 0xFF)
+C2 = (0x0A, 0x6B, 0xE8)
+C3 = (0x0A, 0x56, 0xC4)
 
 # 160deg：从左上偏上往右下
 DIR = (math.sin(math.radians(160 - 90)), math.cos(math.radians(160 - 90)))
 
-# ---- 云朵几何（相对图标边长的 0..1 归一化坐标）----
-# 三个圆 + 一个圆角底座做并集；数值都取到千分位，SVG 与位图共用
-# 云整体按 0.92 缩放到留白合适的位置（图标四周要透气，别顶到边上）
-_SHAPES_RAW = {
-    "circles": [
-        (0.330, 0.580, 0.150),   # (cx, cy, r) 左肩：底边 y 与云底相切
-        (0.500, 0.445, 0.200),   # 中间大圆（云顶）
-        (0.670, 0.580, 0.150),   # 右肩
-    ],
-    # 方块只负责两肩之间的平底，正好填在两处切点之间，接缝天然是光滑的
-    "base": (0.330, 0.620, 0.670, 0.730, 0.000),
-}
+# ---- 云朵轮廓：单位空间 86.8 × 58，六段三次贝塞尔 + 一条收口直线 ----
+CLOUD_SEGS = (
+    ((17.0, 58.0), (7.6, 58.0), (0.0, 50.4), (0.0, 41.0)),
+    ((0.0, 41.0), (0.0, 32.6), (6.0, 25.6), (14.0, 24.2)),
+    ((14.0, 24.2), (16.6, 10.9), (28.2, 0.8), (42.0, 0.8)),
+    ((42.0, 0.8), (56.6, 0.8), (69.0, 11.8), (70.8, 25.8)),
+    ((70.8, 25.8), (79.8, 26.8), (86.8, 34.4), (86.8, 43.6)),
+    ((86.8, 43.6), (86.8, 51.6), (81.0, 58.0), (73.0, 58.0)),
+)
+CLOUD_BOX = (86.8, 58.0)
+
+# ---- 摆放：相对图标边长的归一化坐标 (dx, dy, 每云单位像素比) ----
+BIG = (22 / 240, 96 / 240, 1.50 / 240)
+SMALL = (160 / 240, 52 / 240, 0.62 / 240)
+SMALL_ALPHA = 153  # 60%
+
+SAMPLES = 96  # 每段贝塞尔的采样点数，够 1024 超采样用
 
 
-def _fit(shapes, k=0.92, cx=0.5, cy=0.492):
-    def f(x, y):
-        return (cx + (x - cx) * k, cy + (y - cy) * k)
+def _cubic(p0, c1, c2, p3, t):
+    mt = 1.0 - t
+    a = mt * mt * mt
+    b = 3.0 * mt * mt * t
+    c = 3.0 * mt * t * t
+    d = t * t * t
+    return (
+        a * p0[0] + b * c1[0] + c * c2[0] + d * p3[0],
+        a * p0[1] + b * c1[1] + c * c2[1] + d * p3[1],
+    )
 
-    out = {"circles": [], "base": None}
-    for x, y, r in shapes["circles"]:
-        nx, ny = f(x, y)
-        out["circles"].append((round(nx, 4), round(ny, 4), round(r * k, 4)))
-    x0, y0, x1, y1, rad = shapes["base"]
-    ax0, ay0 = f(x0, y0)
-    ax1, ay1 = f(x1, y1)
-    out["base"] = (round(ax0, 4), round(ay0, 4), round(ax1, 4), round(ay1, 4), round(rad * k, 4))
+
+def cloud_points(place, steps: int = SAMPLES):
+    """把贝塞尔云轮廓采样成归一化多边形点列（0..1 图标坐标）。"""
+    dx, dy, k = place
+    pts = []
+    for p0, c1, c2, p3 in CLOUD_SEGS:
+        for i in range(steps):
+            x, y = _cubic(p0, c1, c2, p3, i / steps)
+            pts.append((dx + x * k, dy + y * k))
+    return pts
+
+
+def cloud_mask(s: int, place) -> Image.Image:
+    m = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(m).polygon([(x * s, y * s) for x, y in cloud_points(place)], fill=255)
+    return m
+
+
+def _volume(mask: Image.Image, s: int) -> Image.Image:
+    """云身：竖向渐变 + 左上高光 + 底部接触暗部（不含投影）。"""
+    box = (s, s)
+    top = Image.new("RGBA", box, (255, 255, 255, 255))
+    bot = Image.new("RGBA", box, (0xE2, 0xEE, 0xFF, 255))
+    ramp = Image.linear_gradient("L").resize((s, s), Image.BILINEAR)
+    ramp = ramp.point(lambda v: min(255, int(max(0.0, (v / 255.0 - 0.22)) / 0.70 * 255)))
+    body = Image.composite(bot, top, ramp)
+    body.putalpha(mask)
+
+    hl = Image.new("L", box, 0)
+    ImageDraw.Draw(hl).ellipse([0.10 * s, 0.02 * s, 0.70 * s, 0.52 * s], fill=112)
+    hl = hl.filter(ImageFilter.GaussianBlur(s * 0.055))
+    hl = ImageChops.multiply(hl, mask)
+    body = Image.composite(Image.new("RGBA", box, (255, 255, 255, 255)), body, hl)
+
+    col = Image.new("L", box, 0)
+    ImageDraw.Draw(col).rectangle([0, int(s * 0.62), s, s], fill=255)
+    col = col.filter(ImageFilter.GaussianBlur(s * 0.070)).point(lambda v: int(v * 0.28))
+    col = ImageChops.multiply(col, mask)
+    body = Image.composite(Image.new("RGBA", box, (0x9A, 0xBC, 0xE8, 255)), body, col)
+    return body
+
+
+def cloud_layer(s: int) -> Image.Image:
+    out = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+
+    # 1) 远端小云：纯白半透明，先画（在下层）
+    small = Image.new("RGBA", (s, s), (255, 255, 255, 255))
+    small.putalpha(cloud_mask(s, SMALL).point(lambda v: int(v * SMALL_ALPHA / 255)))
+    out.alpha_composite(small)
+
+    # 2) 主云投影：向下偏一点再模糊，让云浮在渐变上
+    mask = cloud_mask(s, BIG)
+    sh = ImageChops.offset(mask, 0, int(s * 0.030)).filter(ImageFilter.GaussianBlur(s * 0.038))
+    sh = sh.point(lambda v: int(v * 0.38))
+    shadow = Image.new("RGBA", (s, s), (0x06, 0x2B, 0x74, 255))
+    shadow.putalpha(sh)
+    out.alpha_composite(shadow)
+
+    # 3) 主云本体
+    out.alpha_composite(_volume(mask, s))
     return out
-
-
-SHAPES = _fit(_SHAPES_RAW)
 
 
 def lerp(a, b, t):
@@ -105,62 +169,6 @@ def squircle_mask(size: int, n: float = 4.6, inset: float = 0.0) -> Image.Image:
     return m.resize((size, size), Image.LANCZOS)
 
 
-def cloud_mask(s: int) -> Image.Image:
-    """三个圆 + 圆角底座的并集，画成 255 的实心蒙版。"""
-    m = Image.new("L", (s, s), 0)
-    d = ImageDraw.Draw(m)
-    for cx, cy, r in SHAPES["circles"]:
-        d.ellipse([(cx - r) * s, (cy - r) * s, (cx + r) * s, (cy + r) * s], fill=255)
-    x0, y0, x1, y1, rad = SHAPES["base"]
-    d.rounded_rectangle([x0 * s, y0 * s, x1 * s, y1 * s], radius=rad * s, fill=255)
-    return m
-
-
-def cloud_layer(s: int) -> Image.Image:
-    """带体积感的云：竖向渐变 + 左上高光 + 底部接触阴影 + 云下投影。
-
-    注意别再叠「蒙版位移差集」那种硬边内阴影 —— 云底会出现一条像托盘一样的亮边。
-    底部暗部改成按 y 平滑加权的乘算，边缘自然过渡。
-    """
-    mask = cloud_mask(s)
-    box = (s, s)
-
-    # 1) 体积渐变：顶部近白，往下转淡蓝（y 0.62 之后基本到底色）
-    top = Image.new("RGBA", box, (255, 255, 255, 255))
-    bot = Image.new("RGBA", box, (0xE2, 0xEE, 0xFF, 255))
-    ramp = Image.linear_gradient("L").resize((s, s), Image.BILINEAR)  # 0 上 -> 255 下
-    ramp = ramp.point(lambda v: min(255, int(max(0.0, (v / 255.0 - 0.22)) / 0.70 * 255)))
-    body = Image.composite(bot, top, ramp)
-    body.putalpha(mask)
-
-    # 2) 左上高光（很淡，只负责「有光从左上打过来」）
-    hl = Image.new("L", box, 0)
-    ImageDraw.Draw(hl).ellipse([0.12 * s, 0.14 * s, 0.66 * s, 0.56 * s], fill=118)
-    hl = hl.filter(ImageFilter.GaussianBlur(s * 0.055))
-    hl = ImageChops.multiply(hl, mask)
-    body = Image.composite(Image.new("RGBA", box, (255, 255, 255, 255)), body, hl)
-
-    # 3) 底部接触感：越靠下越暗一点，乘上去而不是盖色
-    col = Image.new("L", box, 0)
-    cd = ImageDraw.Draw(col)
-    cd.rectangle([0, int(s * 0.60), s, s], fill=255)
-    col = col.filter(ImageFilter.GaussianBlur(s * 0.070)).point(lambda v: int(v * 0.30))
-    col = ImageChops.multiply(col, mask)
-    shadow_body = Image.new("RGBA", box, (0x9A, 0xBC, 0xE8, 255))
-    body = Image.composite(shadow_body, body, col)
-
-    # 4) 云下的柔和投影（深蓝、向下偏），让云「浮」在渐变上
-    sh = ImageChops.offset(mask, 0, int(s * 0.030)).filter(ImageFilter.GaussianBlur(s * 0.038))
-    sh = sh.point(lambda v: int(v * 0.38))
-    shadow = Image.new("RGBA", box, (0x06, 0x2B, 0x74, 255))
-    shadow.putalpha(sh)
-
-    out = Image.new("RGBA", box, (0, 0, 0, 0))
-    out.alpha_composite(shadow)
-    out.alpha_composite(body)
-    return out
-
-
 def render(size: int) -> Image.Image:
     big = 8 if size <= 48 else 4  # 小尺寸多超采样，边缘才不糊
     s = size * big
@@ -187,21 +195,30 @@ def render(size: int) -> Image.Image:
     return grad.resize((size, size), Image.LANCZOS)
 
 
-def svg_mark(pad_units: int = 48) -> str:
-    """把同一套几何打印成 48 单位 viewBox 的 SVG（界面侧栏直接用这段）。"""
+def svg_mark(pad_units: int = 78) -> str:
+    """把同一套几何打印成 SVG（界面/README 直接用这段）。"""
     u = float(pad_units)
-    parts = []
-    for cx, cy, r in SHAPES["circles"]:
-        parts.append('<circle cx="%g" cy="%g" r="%g"/>' % (round(cx * u, 2), round(cy * u, 2), round(r * u, 2)))
-    x0, y0, x1, y1, rad = SHAPES["base"]
-    parts.append('<rect x="%g" y="%g" width="%g" height="%g" rx="%g"/>' % (
-        round(x0 * u, 2), round(y0 * u, 2), round((x1 - x0) * u, 2), round((y1 - y0) * u, 2), round(rad * u, 2)))
+    d = "M" + " L".join(
+        []  # 占位，真正的路径在下面拼
+    )
+    segs = []
+    for p0, c1, c2, p3 in CLOUD_SEGS:
+        segs.append("C%g %g %g %g %g %g" % (c1[0], c1[1], c2[0], c2[1], p3[0], p3[1]))
+    d = "M%g %g%sZ" % (CLOUD_SEGS[0][0][0], CLOUD_SEGS[0][0][1], "".join(segs))
+    bw, bh = CLOUD_BOX
+    w = int(round(u * (SMALL[0] + bw * SMALL[2])))
+    h = int(round(u * (BIG[1] + bh * BIG[2])))
     return (
-        '<svg viewBox="0 0 %d %d" aria-hidden="true">'
-        '<defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">'
-        '<stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d3e6ff"/>'
-        '</linearGradient></defs>'
-        '<g fill="url(#cg)">%s</g></svg>' % (pad_units, pad_units, "".join(parts))
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" aria-hidden="true">'
+        '<defs><linearGradient id="cg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="%d">'
+        '<stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#0057d9"/></linearGradient>'
+        '<path id="cl" d="%s"/></defs>'
+        '<use href="#cl" fill="url(#cg)" transform="translate(%g,%g) scale(%g)"/>'
+        '<use href="#cl" fill="url(#cg)" fill-opacity="0.82" transform="translate(%g,%g) scale(%g)"/>'
+        "</svg>" % (w, h, h,
+                    d,
+                    BIG[0] * u, BIG[1] * u, BIG[2] * u,
+                    SMALL[0] * u, SMALL[1] * u, SMALL[2] * u)
     )
 
 
@@ -221,11 +238,11 @@ def main() -> int:
         strip.alpha_composite(im, (x, 20 + (256 - sz) // 2))
         x += sz + 14
     strip.save(ROOT / "dist" / "icon-preview.png")
-    OUT_SVG.write_text(svg_mark(48), encoding="utf-8")
+    OUT_SVG.write_text(svg_mark(78), encoding="utf-8")
     print("icon.ico ->", OUT_ICO, OUT_ICO.stat().st_size, "bytes，尺寸", sizes)
     print("预览 ->", OUT_PNG, "|", ROOT / "dist" / "icon-preview.png")
     print("SVG ->", OUT_SVG)
-    print(svg_mark(48))
+    print(svg_mark(78))
     return 0
 
 

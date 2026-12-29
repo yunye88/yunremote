@@ -1,6 +1,6 @@
 """生成安卓端图标资源：普通图标（蓝底云朵）+ 自适应图标前景（透明云朵）+ 应用内 logo。
 
-几何与 installer/icon.ico、界面 SVG 同源，全部来自 tools/make_icon.py 的 SHAPES，
+几何与 installer/icon.ico、界面 SVG 同源，全部来自 tools/make_icon.py 的 CLOUD_SEGS / BIG / SMALL，
 所以桌面图标、界面品牌区、手机桌面图标是同一朵云。
 """
 import pathlib
