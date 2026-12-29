@@ -4,7 +4,6 @@ package identity
 
 import (
 	"encoding/json"
-	"os/exec"
 	"strings"
 )
 
@@ -19,7 +18,7 @@ try{$o.disk=(Get-CimInstance Win32_DiskDrive | Where-Object {$_.Index -eq 0} | S
 try{$o.machine=(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography').MachineGuid}catch{}
 $o|ConvertTo-Json -Compress`
 
-	out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	out, err := hidden("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err == nil {
 		var v struct {
 			Board   string `json:"board"`
@@ -46,7 +45,7 @@ $o|ConvertTo-Json -Compress`
 }
 
 func wmic(args ...string) (string, error) {
-	out, err := exec.Command("wmic", append(args, "/value")...).Output()
+	out, err := hidden("wmic", append(args, "/value")...).Output()
 	if err != nil {
 		return "", err
 	}

@@ -105,6 +105,16 @@
       <div style="margin-bottom:12px"><label>账号</label><input id="lgUser" autocomplete="username" placeholder="admin"></div>
       <div style="margin-bottom:16px"><label>口令</label><input id="lgPass" type="password" autocomplete="current-password" placeholder="口令"></div>
       <button class="primary" id="btnLogin" style="width:100%">登录</button>
+      <p class="hint" style="margin:10px 0 0"><a href="#" id="lnkForgot">忘记口令？用恢复码找回</a></p>
+      <div id="forgotBox" class="hide" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
+        <p class="hint" style="margin-top:0">填账号、恢复码和新口令。重置成功后旧口令立即失效，其它设备上的登录会被踢下线，并发放新的恢复码。</p>
+        <div style="margin-bottom:10px"><label>账号</label><input id="fgUser" autocomplete="username"></div>
+        <div style="margin-bottom:10px"><label>恢复码</label><input id="fgCode" placeholder="XXXX-XXXX-XXXX-XXXX"></div>
+        <div style="margin-bottom:10px"><label>新口令</label><input id="fgPass" type="password" autocomplete="new-password" placeholder="至少 6 位"></div>
+        <div style="margin-bottom:12px"><label>再输一次</label><input id="fgPass2" type="password" autocomplete="new-password"></div>
+        <button class="primary" id="btnForgot" style="width:100%">重置口令</button>
+        <div id="fgCodeOut" class="hide" style="margin-top:12px;padding:12px;border-radius:10px;background:var(--accent-soft,#1a2e8bff);font-family:ui-monospace,Consolas,monospace;letter-spacing:.1em;text-align:center"></div>
+      </div>
       <p class="hint" id="loginTip" style="margin-top:12px;margin-bottom:0">
         第一次用：口令在飞牛应用的 <code>account-admin.txt</code> 里；忘了就在应用目录跑
         <code>yunremote-account -reset-admin 用户名:新口令</code>。
@@ -204,6 +214,31 @@ $("#btnLogin").onclick = async () => {
 };
 $("#lgPass").addEventListener("keydown", e => { if (e.key === "Enter") $("#btnLogin").click(); });
 $("#btnLogout").onclick = () => logout(false);
+
+// 4.0：忘记口令——用恢复码自助重置，不需要登录
+$("#lnkForgot").onclick = (e) => {
+  e.preventDefault();
+  $("#forgotBox").classList.toggle("hide");
+  if (!$("#fgUser").value) $("#fgUser").value = $("#lgUser").value.trim();
+  setTimeout(() => $("#fgUser").focus(), 50);
+};
+$("#btnForgot").onclick = async () => {
+  const u = $("#fgUser").value.trim(), c = $("#fgCode").value.trim();
+  const p = $("#fgPass").value, p2 = $("#fgPass2").value;
+  if (!u || !c || !p) return toast("账号、恢复码、新口令都要填", true);
+  if (p !== p2) return toast("两次口令不一致", true);
+  if (p.length < 6) return toast("口令至少 6 位", true);
+  try {
+    const r = await api("/api/recover", { method: "POST", body: { username: u, recovery: c, new_password: p } });
+    $("#fgPass").value = $("#fgPass2").value = $("#fgCode").value = "";
+    if (r.recovery_code) {
+      const out = $("#fgCodeOut");
+      out.textContent = "新的恢复码：" + r.recovery_code;
+      out.classList.remove("hide");
+    }
+    toast("口令已重置，用新口令登录");
+  } catch (e) { toast(e.message, true); }
+};
 
 const TABS = [
   ["overview", "概览"], ["users", "成员"], ["devices", "设备"], ["grants", "授权"],
@@ -317,7 +352,15 @@ async function renderUsers(p) {
       try { await api("/api/users/" + u.id, { method: "PATCH", body: { password: np } }); toast("口令已重置，该账号其它会话请到「会话」里踢掉"); }
       catch (e) { toast(e.message, true); }
     };
-    act.append(roleBtn, statBtn, pwBtn);
+    const recBtn = el("button", "sm", "补发恢复码");
+    recBtn.onclick = async () => {
+      if (!confirm("给 " + u.username + " 换一串新恢复码？旧的会立刻作废。")) return;
+      try {
+        const r = await api("/api/users/" + u.id + "/recovery", { method: "POST" });
+        prompt("新的恢复码（只显示这一次，请抄给对方）：", r.recovery_code || "");
+      } catch (e) { toast(e.message, true); }
+    };
+    act.append(roleBtn, statBtn, pwBtn, recBtn);
     const role = u.role === "admin" ? '<span class="badge g">管理员</span>' : '<span class="badge">成员</span>';
     const st = u.status === "active" ? '<span class="badge g">在用</span>' : '<span class="badge r">已停用</span>';
     return [esc(u.username), role, st, fmtTime(u.created_at), act];
@@ -465,17 +508,29 @@ async function renderSettings(p) {
   const nameI = el("input"); nameI.value = settings.node_name || ""; nameI.placeholder = "节点名，如 家里的飞牛";
   const keepI = el("input"); keepI.type = "number"; keepI.min = "100"; keepI.value = settings.audit_keep || "5000";
   const save = el("button", "primary fixed", "保存");
+  const cellName = el("div"); cellName.appendChild(el("label", "", "节点名")); cellName.appendChild(nameI);
+  const cellKeep = el("div"); cellKeep.appendChild(el("label", "", "审计保留条数")); cellKeep.appendChild(keepI);
+  const cellSign = el("div");
+  cellSign.appendChild(el("label", "", "自助注册"));
+  const signSel = el("select");
+  [["0", "关闭：只有管理员能建号"], ["1", "开放：谁都能自己注册（建出来是普通成员）"]].forEach(([v, t]) => {
+    const o = el("option"); o.value = v; o.textContent = t; signSel.appendChild(o);
+  });
+  // 没设过就是默认开着，别显示成关闭
+  const curSign = (settings.allow_signup == null || settings.allow_signup === "") ? "1" : String(settings.allow_signup);
+  signSel.value = (curSign === "1" || curSign === "true") ? "1" : "0";
+  cellSign.appendChild(signSel);
+  [cellName, cellKeep, cellSign, save].forEach(n => row.appendChild(n));
+  c1.appendChild(row);
+  c1.appendChild(el("p", "hint", "「清理过期数据」时只保留最近这么多条审计，最少 100。自助注册关掉后，桌面端/安卓端的「注册」会提示联系管理员。"));
   save.onclick = async () => {
     try {
-      await api("/api/admin/settings", { method: "POST", body: { node_name: nameI.value.trim(), audit_keep: keepI.value.trim() } });
+      await api("/api/admin/settings", { method: "POST", body: {
+        node_name: nameI.value.trim(), audit_keep: keepI.value.trim(),
+        allow_signup: signSel.value === "1" ? "1" : "0" } });
       toast("已保存");
     } catch (e) { toast(e.message, true); }
   };
-  const cellName = el("div"); cellName.appendChild(el("label", "", "节点名")); cellName.appendChild(nameI);
-  const cellKeep = el("div"); cellKeep.appendChild(el("label", "", "审计保留条数")); cellKeep.appendChild(keepI);
-  [cellName, cellKeep, save].forEach(n => row.appendChild(n));
-  c1.appendChild(row);
-  c1.appendChild(el("p", "hint", "「清理过期数据」时只保留最近这么多条审计，最少 100。"));
   p.appendChild(c1);
 
   const c2 = card("管理员口令", "改完当前会话保留，其它设备的登录全部作废。");

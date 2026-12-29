@@ -17,6 +17,10 @@ public final class Store {
     private static final String PREF = "yunremote";
     private static final String K_DEVICES = "devices";
     private static final String K_THEME = "theme";
+    private static final String K_ACCT_URL = "acct_url";
+    private static final String K_ACCT_TOKEN = "acct_token";
+    private static final String K_ACCT_USER = "acct_user";
+    private static final String K_ACCT_ROLE = "acct_role";
 
     private Store() {
     }
@@ -86,5 +90,50 @@ public final class Store {
 
     public static void setThemeMode(Context c, String mode) {
         sp(c).edit().putString(K_THEME, mode).apply();
+    }
+
+    // ---------- 账号（4.0）----------
+    // 手机里只留节点地址和令牌，口令一个字都不存。
+
+    /** 默认节点地址：跟桌面端用的那台飞牛保持一致，之后可在「账号」页改。 */
+    public static String acctUrl(Context c) {
+        String v = sp(c).getString(K_ACCT_URL, "");
+        if (v == null) v = "";
+        return v;
+    }
+
+    public static void setAcctUrl(Context c, String url) {
+        sp(c).edit().putString(K_ACCT_URL, url == null ? "" : url.trim()).apply();
+    }
+
+    public static String acctToken(Context c) {
+        String v = sp(c).getString(K_ACCT_TOKEN, "");
+        return v == null ? "" : v;
+    }
+
+    public static String acctUser(Context c) {
+        String v = sp(c).getString(K_ACCT_USER, "");
+        return v == null ? "" : v;
+    }
+
+    public static String acctRole(Context c) {
+        String v = sp(c).getString(K_ACCT_ROLE, "");
+        return v == null ? "" : v;
+    }
+
+    public static void setAcct(Context c, String token, String user, String role) {
+        sp(c).edit()
+                .putString(K_ACCT_TOKEN, token == null ? "" : token)
+                .putString(K_ACCT_USER, user == null ? "" : user)
+                .putString(K_ACCT_ROLE, role == null ? "" : role)
+                .apply();
+    }
+
+    public static void clearAcct(Context c) {
+        sp(c).edit()
+                .remove(K_ACCT_TOKEN)
+                .remove(K_ACCT_USER)
+                .remove(K_ACCT_ROLE)
+                .apply();
     }
 }

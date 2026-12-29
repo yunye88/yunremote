@@ -35,6 +35,8 @@ type App struct {
 	lastKind    string
 	localHub    *localHub
 	link        *linkMgr
+	startAt     time.Time // 4.0：进程启动时刻，「后台服务」里显示运行时长
+	lastErr     string    // 4.0：最近一次失败原因，设置页直接给人看
 }
 
 func NewApp() *App {
@@ -46,7 +48,7 @@ func NewApp() *App {
 	if derr != nil {
 		fmt.Println("身份初始化失败：", derr)
 	}
-	a := &App{cfg: cfg, dev: dev, localHub: newLocalHub(), link: newLinkMgr()}
+	a := &App{cfg: cfg, dev: dev, localHub: newLocalHub(), link: newLinkMgr(), startAt: time.Now()}
 	a.client = core.NewClient(cfg.Hub, cfg.Token, cfg.DialCode(dev.Code), a.logf)
 	return a
 }
@@ -71,8 +73,12 @@ func (a *App) Start(ctx context.Context) {
 	a.applyServe(ctx, cfg, cfg.ServeOn)
 	a.applySocks(ctx, cfg, cfg.SocksOn)
 	a.applyForwards(ctx, cfg)
-	// 顺手把自己登记进设备簿，别人在面板上能看到这台机器
+	// 顺手把自己登记进设备簿，别人在面板上能看到这台机器。
+	// 只有真正配对过节点（有 token）才登记；没配对时 hub 会回 400，别往日志里倒垃圾。
 	go func() {
+		if cfg.Token == "" {
+			return
+		}
 		if err := core.RegisterDevice(ctx, cfg.Hub, cfg.Token, a.dev.Code, cfg.DeviceName, runtime.GOOS); err != nil {
 			a.logf("登记到设备簿失败：%v", err)
 		}
@@ -244,6 +250,7 @@ func (a *App) Routes() http.Handler {
 			"ok": true, "kind": t.Kind(), "elapsed_ms": time.Since(start).Milliseconds(),
 		})
 		a.logf("通道已建立：%s（%s）", t.Kind(), time.Since(start).Round(time.Millisecond))
+		a.addRecord("通道", a.dev.Code, "", "成功", t.Kind())
 		_ = cfg
 	})
 
@@ -279,18 +286,6 @@ func (a *App) Routes() http.Handler {
 			return
 		}
 		writeJSON(w, 200, map[string]any{"ok": true, "info": info})
-	})
-
-	mux.HandleFunc("POST /api/remote/launch", func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		path := a.cfg.RemotePath
-		a.mu.Unlock()
-		if err := launchRemote(path); err != nil {
-			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		a.logf("已启动远控客户端")
-		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 
 	mux.HandleFunc("POST /api/window", func(w http.ResponseWriter, r *http.Request) {
@@ -343,6 +338,8 @@ func (a *App) Routes() http.Handler {
 	a.registerClip(mux)
 	a.registerLink(mux)
 	a.registerLocalHub(mux)
+	a.registerService(mux) // 4.0：后台服务状态/重启 + 操作记录
+	a.registerDeviceRoutes(mux)
 	return a.gateLAN(mux)
 }
 

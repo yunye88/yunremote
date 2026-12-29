@@ -66,11 +66,13 @@ type AcctSession struct {
 	Current   bool   `json:"current"`
 }
 
-// AcctLogin 登录/注册的返回。
+// AcctLogin 登录/注册的返回；RecoveryCode 只有注册那一刻有（明文恢复码，之后库里只有哈希）。
 type AcctLogin struct {
-	Token     string   `json:"token"`
-	ExpiresAt int64    `json:"expires_at"`
-	User      AcctUser `json:"user"`
+	Token        string   `json:"token"`
+	ExpiresAt    int64    `json:"expires_at"`
+	User         AcctUser `json:"user"`
+	RecoveryCode string   `json:"recovery_code,omitempty"`
+	Note         string   `json:"note,omitempty"`
 }
 
 // acctDo 发一个请求；账号服务所有错误都是 {"error": "..."}，直接透出中文。
@@ -155,6 +157,55 @@ func AccountRegister(base, username, password, clientName string) (*AcctLogin, e
 		return nil, err
 	}
 	return &out, nil
+}
+
+// AccountSignupInfo 问一句这个节点开没开自助注册（登录页据此显示"注册"入口）。
+func AccountSignupInfo(base, clientName string) (bool, int, error) {
+	var out struct {
+		AllowSignup bool `json:"allow_signup"`
+		Users       int  `json:"users"`
+	}
+	if err := acctDo(base, "GET", "/api/signup", "", nil, &out, clientName); err != nil {
+		return false, 0, err
+	}
+	return out.AllowSignup, out.Users, nil
+}
+
+// AccountRecover 忘记口令：用户名 + 恢复码 + 新口令；成功返回新的恢复码（旧的立即失效）。
+func AccountRecover(base, username, recovery, newPassword, clientName string) (string, error) {
+	var out struct {
+		RecoveryCode string   `json:"recovery_code"`
+		User         AcctUser `json:"user"`
+	}
+	err := acctDo(base, "POST", "/api/recover", "", map[string]string{
+		"username": username, "recovery": recovery, "new_password": newPassword,
+	}, &out, clientName)
+	if err != nil {
+		return "", err
+	}
+	return out.RecoveryCode, nil
+}
+
+// AccountRotateRecovery 已登录时换一串新恢复码。
+func AccountRotateRecovery(base, token, clientName string) (string, error) {
+	var out struct {
+		RecoveryCode string `json:"recovery_code"`
+	}
+	if err := acctDo(base, "POST", "/api/recovery/rotate", token, map[string]any{}, &out, clientName); err != nil {
+		return "", err
+	}
+	return out.RecoveryCode, nil
+}
+
+// AccountAdminRotateRecovery 管理员给某个账号补发恢复码。
+func AccountAdminRotateRecovery(base, token string, userID int64, clientName string) (string, error) {
+	var out struct {
+		RecoveryCode string `json:"recovery_code"`
+	}
+	if err := acctDo(base, "POST", "/api/admin/users/"+fmt.Sprintf("%d", userID)+"/recovery", token, map[string]any{}, &out, clientName); err != nil {
+		return "", err
+	}
+	return out.RecoveryCode, nil
 }
 
 // AccountMe 用令牌换当前账号（顺便校验令牌还有效）。

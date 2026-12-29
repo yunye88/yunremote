@@ -103,6 +103,35 @@ public class SettingsActivity extends Activity {
         col.addView(themeCard);
         Ui.spacer(col, Ui.dp(this, 20));
 
+        // 账号
+        col.addView(sectionTitle("账号"));
+        LinearLayout acctCard = Ui.cardView(this, dark);
+        LinearLayout acctRow = Ui.row(this);
+        LinearLayout acctTxt = Ui.column(this);
+        String who = Store.acctUser(this);
+        acctTxt.addView(Ui.label(this, who.length() > 0 ? who : "还没登录",
+                15f, Ui.text(dark), true));
+        TextView acctSub = Ui.label(this,
+                who.length() > 0 ? ("登录在 " + Store.acctUrl(this))
+                        : "登录后可以看到自己名下的设备，也能改口令、用恢复码找回",
+                12f, Ui.sub(dark), false);
+        LinearLayout.LayoutParams aslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        aslp.topMargin = Ui.dp(this, 4);
+        acctTxt.addView(acctSub, aslp);
+        acctRow.addView(acctTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        acctRow.addView(Ui.label(this, "›", 20f, Ui.sub(dark), false));
+        acctRow.setClickable(true);
+        acctRow.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 2));
+        acctRow.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivity(new Intent(SettingsActivity.this, AccountActivity.class));
+            }
+        });
+        acctCard.addView(acctRow);
+        col.addView(acctCard);
+        Ui.spacer(col, Ui.dp(this, 20));
+
         // 设备
         col.addView(sectionTitle("设备与数据"));
         LinearLayout devCard = Ui.cardView(this, dark);

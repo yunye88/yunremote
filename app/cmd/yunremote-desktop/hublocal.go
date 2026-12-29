@@ -89,6 +89,7 @@ func (h *localHub) start() error {
 
 	cmd := exec.Command(exe, "-config", "config.json")
 	cmd.Dir = dir
+	noConsole(cmd)
 	if err := cmd.Start(); err != nil {
 		h.last = err.Error()
 		return fmt.Errorf("启动面板失败：%w", err)
@@ -119,7 +120,9 @@ func (h *localHub) stop() {
 	} else if h.up {
 		// 不是这次拉起来的（上次没退干净）：按端口找出来收掉，免得一直占着 8088
 		if pid := pidOnPort(h.port); pid > 0 {
-			_ = exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/F").Run()
+			k := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/F")
+			noConsole(k)
+			_ = k.Run()
 		}
 	}
 	h.up = false
@@ -127,7 +130,9 @@ func (h *localHub) stop() {
 
 // pidOnPort 从 netstat 里找监听该端口的进程号。
 func pidOnPort(port int) int {
-	out, err := exec.Command("netstat", "-ano").Output()
+	ns := exec.Command("netstat", "-ano")
+	noConsole(ns)
+	out, err := ns.Output()
 	if err != nil {
 		return 0
 	}

@@ -124,6 +124,8 @@ func (a *App) registerRD(mux *http.ServeMux) {
 
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
+		a.addRecord("观看", cfg.PeerCode, "", "开始", fmt.Sprintf("%d 宽 · %d 帧 · 质量 %d", hello.Width, hello.FPS, hello.Quality))
+		defer cancel()
 
 		tun, err := a.tun(ctx)
 		if err != nil {

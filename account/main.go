@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "3.2.2"
+const version = "4.0.0"
 
 func main() {
 	listen := flag.String("listen", ":8090", "监听地址，默认 :8090（局域网可达）")
@@ -174,7 +174,27 @@ func forceReset(st *Store, spec, mode string) error {
 	_ = st.RevokeAllSessionsOf(u.ID)
 	st.Audit(0, "cli_reset_password", name, "本机", "")
 	log.Printf("已重置账号 %s 的口令（该账号的登录会话全部失效）", name)
+	writeRecoveryNote(st, u.ID, name)
 	return nil
+}
+
+// writeRecoveryNote 给账号发一串新恢复码，并把它写到库同级的 account-recovery.txt。
+func writeRecoveryNote(st *Store, userID int64, name string) {
+	code, err := NewRecoveryCode()
+	if err != nil {
+		return
+	}
+	hash, err := HashPassword(normalizeRecovery(code))
+	if err != nil {
+		return
+	}
+	if err := st.SetRecoveryHash(userID, hash); err != nil {
+		return
+	}
+	dir := filepath.Dir(st.DBFilePath())
+	p := filepath.Join(dir, "account-recovery.txt")
+	_ = os.WriteFile(p, []byte(name+":"+code+"\n"), 0o600)
+	log.Printf("账号 %s 的新恢复码：%s（也写在 %s）", name, code, p)
 }
 
 // startTLS 在同进程里再开一个 HTTPS 监听（同一个库、同一套接口），
@@ -243,5 +263,6 @@ func seedAdmin(st *Store, spec string) error {
 	}
 	st.Audit(u.ID, "bootstrap_admin", name, "本地", "")
 	log.Printf("已创建管理员账号：%s", name)
+	writeRecoveryNote(st, u.ID, name)
 	return nil
 }

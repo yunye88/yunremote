@@ -98,15 +98,18 @@ func OpenStore(path string) (*Store, error) {
 	return st, nil
 }
 
-// migrate 把 v1 的老库（3.0 建的）补到 v2：
-// 补 password_changed_at / last_ip / expires_at / client 四个字段。
-// 新库在第 5 行 schema.sql 里已经带上了这些列，ALTER 会被 hasColumn 跳过。
+// migrate 把老库补到当前结构（当前 v3）：
+// v1 → v2 补 password_changed_at / last_ip / expires_at / client；
+// v2 → v3 补恢复码两列 recovery_hash / recovery_set_at。
+// 新库在 schema.sql 里已经带齐，ALTER 会被 hasColumn 跳过。
 func (s *Store) migrate() error {
 	cols := []struct{ table, col, ddl string }{
 		{"users", "password_changed_at", "ALTER TABLE users ADD COLUMN password_changed_at INTEGER NOT NULL DEFAULT 0"},
 		{"devices", "last_ip", "ALTER TABLE devices ADD COLUMN last_ip TEXT NOT NULL DEFAULT ''"},
 		{"grants", "expires_at", "ALTER TABLE grants ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0"},
 		{"sessions", "client", "ALTER TABLE sessions ADD COLUMN client TEXT NOT NULL DEFAULT ''"},
+		{"users", "recovery_hash", "ALTER TABLE users ADD COLUMN recovery_hash TEXT NOT NULL DEFAULT ''"},
+		{"users", "recovery_set_at", "ALTER TABLE users ADD COLUMN recovery_set_at INTEGER NOT NULL DEFAULT 0"},
 	}
 	for _, c := range cols {
 		ok, err := s.hasColumn(c.table, c.col)
@@ -120,7 +123,7 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("%s.%s: %w", c.table, c.col, err)
 		}
 	}
-	_, err := s.db.Exec(`UPDATE schema_version SET version = 2 WHERE version < 2`)
+	_, err := s.db.Exec(`UPDATE schema_version SET version = 3 WHERE version < 3`)
 	return err
 }
 
@@ -214,6 +217,35 @@ func (s *Store) ListUsers() ([]User, error) {
 		out = append(out, u)
 	}
 	return out, rows.Err()
+}
+
+// SetRecoveryHash 写入账号的恢复码哈希（明文只在生成时回过一次，库里永远只有哈希）。
+func (s *Store) SetRecoveryHash(userID int64, hash string) error {
+	_, err := s.db.Exec(`UPDATE users SET recovery_hash = ?, recovery_set_at = ?, updated_at = ? WHERE id = ?`,
+		hash, now(), now(), userID)
+	return err
+}
+
+// RecoveryHash 取账号的恢复码哈希（顺便把账号一起带回来，省一次查询）。
+func (s *Store) RecoveryHash(username string) (*User, string, error) {
+	var u User
+	var hash string
+	err := s.db.QueryRow(`SELECT id, username, role, status, created_at, recovery_hash
+		FROM users WHERE username = ?`, username).
+		Scan(&u.ID, &u.Username, &u.Role, &u.Status, &u.CreatedAt, &hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", ErrNotFound
+	}
+	return &u, hash, err
+}
+
+// HasRecovery 这个账号有没有配过恢复码。
+func (s *Store) HasRecovery(userID int64) bool {
+	var h string
+	if err := s.db.QueryRow(`SELECT recovery_hash FROM users WHERE id = ?`, userID).Scan(&h); err != nil {
+		return false
+	}
+	return strings.TrimSpace(h) != ""
 }
 
 // SetUserStatus 启用/停用账号。

@@ -3,7 +3,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +13,16 @@ func setConsole() {
 	k := syscall.NewLazyDLL("kernel32.dll")
 	_, _, _ = k.NewProc("SetConsoleOutputCP").Call(65001)
 	_, _, _ = k.NewProc("SetConsoleCP").Call(65001)
+}
+
+// noConsole 让子进程不弹控制台窗口。
+// 主程序是 GUI 子系统（双击不黑框），但它拉起的 hub / taskkill / netstat 都是控制台程序，
+// 不屏蔽的话每次启动都会闪一个黑窗口出来。
+func noConsole(c *exec.Cmd) {
+	if c == nil {
+		return
+	}
+	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 }
 
 // shellCmd 记着外壳进程，主程序退出时把它一起收掉，别留个空窗口在那儿。
@@ -62,27 +71,3 @@ func openWindow(url string) error {
 	return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 }
 
-// launchRemote 拉起远控客户端（默认找安装目录里的 RustDesk，其次系统安装的）。
-func launchRemote(path string) error {
-	cands := []string{}
-	if path != "" {
-		cands = append(cands, path)
-	}
-	exe, _ := os.Executable()
-	dir := filepath.Dir(exe)
-	cands = append(cands,
-		filepath.Join(dir, "rustdesk.exe"),
-		filepath.Join(dir, "YunRemote-Remote.exe"),
-		filepath.Join(os.Getenv("ProgramFiles"), `RustDesk\rustdesk.exe`),
-		filepath.Join(os.Getenv("LOCALAPPDATA"), `Programs\YunRemote\rustdesk.exe`),
-	)
-	for _, c := range cands {
-		if c == "" {
-			continue
-		}
-		if _, err := os.Stat(c); err == nil {
-			return exec.Command(c).Start()
-		}
-	}
-	return fmt.Errorf("没找到远控客户端，把 rustdesk.exe 放到安装目录即可")
-}

@@ -6,14 +6,14 @@ import (
 	"strings"
 )
 
-// 识别码规则（v1）：
-//   - 由指纹哈希经 HMAC-SHA256 派生，取十进制位，逢 9 位止；
+// 识别码规则（v2）：短、纯数字、好念好记。
+//   - 由指纹哈希经 HMAC-SHA256 派生，取十进制位，共 7 位主体 + 1 位校验；
 //   - 首位非 0，避免出现「0」开头被前端当数字吃掉；
-//   - 第 10 位是 Luhn 校验位，手输错一位本地就能拦住；
-//   - 展示形如 123 456 789-0，便于口述。
+//   - 末位是 Luhn 校验位，手输错一位本地就能拦住；
+//   - 展示形如 1234 5678，两组四位，念一遍就走。
 const (
-	codeDigits = 9
-	idSalt     = "yunremote-id-v1"
+	codeDigits = 7
+	idSalt     = "yunremote-id-v2"
 )
 
 // DeriveCode 从指纹哈希派生识别码。
@@ -40,13 +40,13 @@ func DeriveCode(fpHash string) string {
 	return digits + string(luhnDigit(digits))
 }
 
-// FormatCode 把 10 位数字排成 123 456 789-0 的样子；非法长度原样返回。
+// FormatCode 把 8 位数字排成 1234 5678 的样子；非法长度原样返回。
 func FormatCode(code string) string {
 	d := DigitsOnly(code)
 	if len(d) != codeDigits+1 {
 		return code
 	}
-	return d[0:3] + " " + d[3:6] + " " + d[6:9] + "-" + d[9:10]
+	return d[0:4] + " " + d[4:8]
 }
 
 // ValidCode 校验识别码（忽略空格与连字符）。

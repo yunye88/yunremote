@@ -242,6 +242,8 @@ func (a *App) registerAccount(mux *http.ServeMux) {
 			"role":       cfg.AccountRole,
 			"expires_at": cfg.AccountExp,
 			"token_set":  cfg.AccountToken != "",
+			"logged_in":  cfg.AccountToken != "" && cfg.AccountUser != "",
+			"base":       activeBase,
 			"active":     activeBase,
 			"active_wan": activeWAN,
 		})
@@ -310,9 +312,83 @@ func (a *App) registerAccount(mux *http.ServeMux) {
 			return
 		}
 		a.logf("账号已登录：%s（%s）", login.User.Username, roleText(login.User.Role))
+		a.addRecord("登录", login.User.Username, "", "成功", "账号登录")
 		writeJSON(w, 200, map[string]any{
 			"ok": true, "user": login.User.Username, "role": login.User.Role, "expires_at": login.ExpiresAt,
 		})
+	})
+
+	// 4.0：登录页先问一句这个节点开没开自助注册
+	mux.HandleFunc("GET /api/account/signup", func(w http.ResponseWriter, r *http.Request) {
+		url, _, _ := a.acct()
+		allow, users, err := core.AccountSignupInfo(url, "桌面端 "+core.Version)
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "allow_signup": allow, "users": users})
+	})
+
+	// 4.0：忘记口令——用户名 + 恢复码 + 新口令；成功会回一串新恢复码
+	mux.HandleFunc("POST /api/account/recover", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			URL         string `json:"url"`
+			Username    string `json:"username"`
+			Recovery    string `json:"recovery"`
+			NewPassword string `json:"new_password"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
+			writeJSON(w, 400, map[string]string{"error": "参数错误"})
+			return
+		}
+		if strings.TrimSpace(in.URL) != "" {
+			a.mu.Lock()
+			a.cfg.AccountURL = strings.TrimRight(strings.TrimSpace(in.URL), "/")
+			a.mu.Unlock()
+		}
+		url, _, _ := a.acct()
+		code, err := core.AccountRecover(url, strings.TrimSpace(in.Username), strings.TrimSpace(in.Recovery), in.NewPassword, "桌面端 "+core.Version)
+		if err != nil {
+			a.logf("找回口令失败：%v", err)
+			a.addRecord("找回", strings.TrimSpace(in.Username), "", "失败", err.Error())
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		a.logf("口令已通过恢复码重置：%s", in.Username)
+		a.addRecord("找回", strings.TrimSpace(in.Username), "", "成功", "用恢复码重置口令")
+		writeJSON(w, 200, map[string]any{"ok": true, "recovery_code": code})
+	})
+
+	// 4.0：已登录时换一串新恢复码
+	mux.HandleFunc("POST /api/account/recovery", func(w http.ResponseWriter, r *http.Request) {
+		url, token, _ := a.acct()
+		if token == "" {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "还没登录账号"})
+			return
+		}
+		code, err := core.AccountRotateRecovery(url, token, "桌面端 "+core.Version)
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		a.addRecord("恢复码", a.cfg.AccountUser, "", "成功", "重新生成恢复码")
+		writeJSON(w, 200, map[string]any{"ok": true, "recovery_code": code})
+	})
+
+	// 4.0：管理员给某个账号补发恢复码
+	mux.HandleFunc("POST /api/account/users/{id}/recovery", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			writeJSON(w, 400, map[string]string{"error": "账号 id 不对"})
+			return
+		}
+		url, token, _ := a.acct()
+		code, err := core.AccountAdminRotateRecovery(url, token, id, "桌面端 "+core.Version)
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "recovery_code": code})
 	})
 
 	mux.HandleFunc("POST /api/account/register", func(w http.ResponseWriter, r *http.Request) {
@@ -340,8 +416,10 @@ func (a *App) registerAccount(mux *http.ServeMux) {
 			writeJSON(w, 500, map[string]string{"error": "保存失败：" + err.Error()})
 			return
 		}
-		a.logf("已创建管理员账号并登录：%s", login.User.Username)
-		writeJSON(w, 200, map[string]any{"ok": true, "user": login.User.Username, "role": login.User.Role})
+		a.logf("已创建账号并登录：%s（%s）", login.User.Username, roleText(login.User.Role))
+		a.addRecord("注册", login.User.Username, "", "成功", roleText(login.User.Role))
+		writeJSON(w, 200, map[string]any{"ok": true, "user": login.User.Username, "role": login.User.Role,
+			"recovery_code": login.RecoveryCode})
 	})
 
 	mux.HandleFunc("POST /api/account/logout", func(w http.ResponseWriter, r *http.Request) {
@@ -481,6 +559,7 @@ func (a *App) registerAccount(mux *http.ServeMux) {
 		}
 		acctDevCache.invalidate()
 		a.logf("本机已绑定到账号：%s", a.dev.Code)
+		a.addRecord("绑定", a.dev.Code, name, "成功", "本机绑定到当前账号")
 		writeJSON(w, 200, map[string]any{"ok": true, "result": res})
 	})
 
@@ -578,6 +657,7 @@ func (a *App) registerAccount(mux *http.ServeMux) {
 			return
 		}
 		a.logf("账号口令已修改（其它设备上的登录已失效）")
+		a.addRecord("改密", a.cfg.AccountUser, "", "成功", "账号口令已修改")
 		writeJSON(w, 200, map[string]any{"ok": true})
 	})
 

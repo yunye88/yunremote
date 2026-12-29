@@ -122,10 +122,15 @@ def main() -> int:
     classes = [str(p) for p in (BUILD / "classes").rglob("*.class")]
     print(f"编译 {len(srcs)} 个源文件 → {len(classes)} 个 class")
 
-    # 3) dex
+    # 3) dex：class 数量一多，命令行会超过 Windows 的 8K 限制，
+    #    先打成一个 jar 再交给 d8（d8 支持直接吃 jar/zip）。
+    jar = BUILD / "classes.jar"
+    with zipfile.ZipFile(jar, "w", zipfile.ZIP_DEFLATED) as z:
+        for c in classes:
+            z.write(c, os.path.relpath(c, BUILD / "classes").replace(os.sep, "/"))
     d8 = BT / "d8.bat"
     run([d8, "--release", "--min-api", "21", "--lib", PLATFORM,
-         "--output", BUILD / "dex"] + classes, env_java=JAVA17)
+         "--output", BUILD / "dex", str(jar)], env_java=JAVA17)
     dex = BUILD / "dex" / "classes.dex"
     if not dex.exists():
         print("d8 没产出 classes.dex")

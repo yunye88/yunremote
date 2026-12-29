@@ -73,9 +73,8 @@ LICENSE_PAGE_HEAD = """雲远程（yunremote）许可说明
   网络与设备安全，请自行评估风险，生产环境请做好备份与访问控制。
 
 四、来源说明
-  本项目的网络传输思路参考 RustDesk（AGPL-3.0，https://github.com/rustdesk/rustdesk）
-  的公开实现，具体上游提交与子模块版本记录在仓库 NOTICE 文件中。
-  本项目与 RustDesk 官方无隶属关系，也不代表 RustDesk 项目。
+  本项目的通道、远控、身份与账号服务均为本仓库自研实现（Go + SQLite），
+  不包含、也不依赖任何第三方远控客户端；第三方 Go 依赖的许可证随源码分发。
 
 项目地址：https://github.com/yunye88/yunremote
 

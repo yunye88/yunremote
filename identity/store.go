@@ -87,6 +87,17 @@ func LoadOrCreate(fp Fingerprint, path string) (id *Identity, created bool, err 
 		if err != nil {
 			return nil, false, err
 		}
+		// 识别码升级（10 位 → 8 位）：老身份文件里的码位数不对就用同一指纹重算，
+		// 签名密钥与设备名照旧保留，只换对外展示的那个短号码。
+		if len(DigitsOnly(id.Code)) != 8 {
+			fresh := DeriveCode(fp.Hash)
+			if fresh != id.Code {
+				id.Code = fresh
+				if err := Save(id, fp, path); err != nil {
+					return id, false, nil
+				}
+			}
+		}
 		return id, false, nil
 	}
 	if !os.IsNotExist(err) {

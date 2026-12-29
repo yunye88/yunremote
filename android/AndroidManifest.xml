@@ -42,6 +42,11 @@
             android:name=".SettingsActivity"
             android:theme="@style/AppTheme" />
 
+        <activity
+            android:name=".AccountActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:theme="@style/AppTheme" />
+
         <service
             android:name=".MeshVpnService"
             android:exported="false"

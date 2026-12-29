@@ -29,6 +29,8 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/backups", s.admin(s.adminListBackups))
 	mux.HandleFunc("POST /api/admin/backups", s.admin(s.adminMakeBackup))
 	mux.HandleFunc("GET /api/admin/backups/{name}", s.admin(s.adminDownloadBackup))
+	// 4.0：管理员给成员补发恢复码（成员忘了恢复码时用）
+	mux.HandleFunc("POST /api/admin/users/{id}/recovery", s.admin(s.adminRotateRecovery))
 }
 
 // backupDir 备份落在账号库同级目录的 backups/ 下，卸载重装也不丢。
@@ -63,7 +65,7 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request, u *User, 
 
 // allSettings 一次读全，前端不用挨个问。
 func (s *Server) allSettings() (map[string]string, error) {
-	keys := []string{"node_name", "node_mode", "master_url", "allow_register", "allow_claim", "audit_keep"}
+	keys := []string{"node_name", "node_mode", "master_url", "allow_register", "allow_claim", "allow_signup", "audit_keep"}
 	out := map[string]string{}
 	for _, k := range keys {
 		v, err := s.st.GetSetting(k)
@@ -176,7 +178,7 @@ func (s *Server) adminSetSettings(w http.ResponseWriter, r *http.Request, u *Use
 	}
 	writable := map[string]bool{
 		"node_name": true, "master_url": true, "allow_register": true,
-		"allow_claim": true, "audit_keep": true,
+		"allow_claim": true, "audit_keep": true, "allow_signup": true,
 	}
 	for k, v := range req {
 		if !writable[k] {

@@ -14,7 +14,7 @@ import (
 )
 
 // Version 当前版本，发版时改这里与 VERSION。
-const Version = "3.2.2"
+const Version = "4.0.0"
 
 // Forward 一条端口转发：本机 listen → 对方内网 target。
 type Forward struct {
@@ -37,7 +37,6 @@ type Config struct {
 	Forwards   []Forward `json:"forwards"`
 	Allow      []string  `json:"allow"`      // 允许访问的网段，空则默认私有网段
 	AutoStart  bool      `json:"auto_start"` // 开机自启
-	RemotePath string    `json:"remote_path,omitempty"`
 
 	// 远控（本机被别人操作）
 	RdOn      bool `json:"rd_on"`      // 允许对方看本机画面
@@ -66,6 +65,9 @@ type Config struct {
 	AccountUser  string `json:"account_user,omitempty"`  // 登录的账号名
 	AccountRole  string `json:"account_role,omitempty"`  // admin / user
 	AccountExp   int64  `json:"account_exp,omitempty"`   // 令牌到期时间（Unix 秒）
+
+	// 4.0：设备详情里给人看的「访问码」，按设备识别码记在本机（对端的六位访问码由用户自己填一次）
+	PeerCodes map[string]string `json:"peer_codes,omitempty"`
 }
 
 // DialCode 主控端要连的识别码：填了「对方识别码」就按它连，没填就连自己（自测/单机待命）。

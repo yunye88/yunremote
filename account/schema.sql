@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS schema_version (
 );
 
 -- 账号：口令只存 argon2id 哈希；role 只有 admin / user 两级
+-- recovery_hash 是「恢复码」的哈希：注册时发一串给用户自己保存，忘记口令时凭它重置，
+-- 因为它也是一件凭据，所以同样只存哈希、明文只在生成时回一次。
 CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   username      TEXT    NOT NULL UNIQUE,
@@ -18,7 +20,9 @@ CREATE TABLE IF NOT EXISTS users (
   status        TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL,
-  password_changed_at INTEGER NOT NULL DEFAULT 0
+  password_changed_at INTEGER NOT NULL DEFAULT 0,
+  recovery_hash TEXT    NOT NULL DEFAULT '',
+  recovery_set_at INTEGER NOT NULL DEFAULT 0
 );
 
 -- 设备：device_code 是客户端 identity 模块算出的 10 位识别码，全局唯一
@@ -88,10 +92,10 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at DESC);
 
 INSERT INTO schema_version(version)
-SELECT 2 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
+SELECT 3 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
 
--- 老库（v1）升级到 v2：由 store.go 的 migrate() 做 ALTER，这里只保证新库直接是 v2
-UPDATE schema_version SET version = 2 WHERE version < 2;
+-- 老库升级：v1/v2 → v3 由 store.go 的 migrate() 做 ALTER，这里只保证新库直接是 v3
+UPDATE schema_version SET version = 3 WHERE version < 3;
 
 -- 节点设置：一个键一行。存节点角色（master/member）、主节点地址、是否允许自助注册等
 CREATE TABLE IF NOT EXISTS settings (

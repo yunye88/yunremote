@@ -89,6 +89,21 @@ static class Program
 
     static Mutex mutex;
 
+    /// <summary>外壳自己的日志：崩溃/加载失败要留证据，不能一声不响就消失。</summary>
+    public static void Log(string msg)
+    {
+        try
+        {
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "YunRemote", "logs");
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(Path.Combine(dir, "ui.log"),
+                DateTime.Now.ToString("HH:mm:ss") + " " + msg + Environment.NewLine);
+        }
+        catch { }
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -115,7 +130,14 @@ static class Program
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new MainForm(url));
+        try
+        {
+            Application.Run(new MainForm(url));
+        }
+        catch (Exception ex)
+        {
+            Log("外壳崩溃：" + ex);
+        }
     }
 }
 
@@ -126,6 +148,8 @@ class MainForm : Form
     NotifyIcon tray;
     bool reallyQuit;
     bool darkMode;
+    bool revealed; // 页面第一次画好了才把窗口亮出来，别让人先看一块黑板
+    System.Windows.Forms.Timer revealTimer;
 
     const uint WM_SETTINGCHANGE = 0x001A;
     const uint WM_THEMECHANGED = 0x031A;
@@ -169,11 +193,37 @@ class MainForm : Form
         web.Dock = DockStyle.Fill;
         Controls.Add(web);
 
+        // 先隐身：WebView2 刚开始是一块空底，直接显示会先闪一下黑窗，再出界面。
+        // 等页面首次渲染完成（NavigationCompleted）再亮窗口。兜底 4 秒后无论如何都亮。
+        Opacity = 0;
+        ShowInTaskbar = false;
+        revealTimer = new System.Windows.Forms.Timer();
+        revealTimer.Interval = 4000;
+        revealTimer.Tick += delegate { Reveal(); };
+        revealTimer.Start();
+
         Load += OnLoaded;
         FormClosing += OnClosing;
         HandleCreated += delegate { Theme.ApplyTitleBar(Handle, darkMode); };
 
         BuildTray();
+    }
+
+    /// <summary>页面画好了：窗口现真身（只做一次）。</summary>
+    void Reveal()
+    {
+        if (revealed) return;
+        revealed = true;
+        if (revealTimer != null) { revealTimer.Stop(); revealTimer = null; }
+        try
+        {
+            Opacity = 1;
+            ShowInTaskbar = true;
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Show();
+            Activate();
+        }
+        catch { }
     }
 
     /// <summary>系统切换深浅色时重新刷标题栏与窗口底色，不用重启程序。</summary>
@@ -237,6 +287,12 @@ class MainForm : Form
                 catch { }
             };
 
+            // 页面首帧画完再把窗口亮出来（之前 Opacity=0，看不见那块空底）
+            web.CoreWebView2.NavigationCompleted += delegate(object s3, CoreWebView2NavigationCompletedEventArgs a3)
+            {
+                try { BeginInvoke((Action)delegate { Reveal(); }); } catch { }
+            };
+
             // 带个时间戳，免得 WebView2 拿缓存里的旧界面糊弄人（#锚点要留在最后）
             int hi = startUrl.IndexOf('#');
             string head = hi >= 0 ? startUrl.Substring(0, hi) : startUrl;
@@ -247,6 +303,7 @@ class MainForm : Form
         }
         catch (Exception ex)
         {
+            Reveal();
             MessageBox.Show("界面组件（WebView2）没能启动：\n" + ex.Message +
                 "\n\n请确认系统里有 Microsoft Edge WebView2 运行时（Win10/11 一般自带）。",
                 Program.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);

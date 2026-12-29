@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -88,6 +89,7 @@ func (a *App) registerXfer(mux *http.ServeMux) {
 		w.WriteHeader(200)
 		n, _ := io.Copy(w, rc)
 		a.logf("文件：下载 %s（%.1f MB）", name, float64(n)/1048576)
+		a.addRecord("文件", "下载", name, "成功", fmt.Sprintf("%.1f MB", float64(n)/1048576))
 	})
 
 	mux.HandleFunc("POST /api/xfer/upload", func(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +138,7 @@ func (a *App) registerXfer(mux *http.ServeMux) {
 			return
 		}
 		a.logf("文件：已上传 %s（%.1f MB）到 %s", name, float64(size)/1048576, dir)
+		a.addRecord("文件", "上传", name, "成功", fmt.Sprintf("%.1f MB → %s", float64(size)/1048576, dir))
 		writeJSON(w, 200, map[string]any{"ok": true, "size": size})
 	})
 }

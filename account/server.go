@@ -54,12 +54,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("POST /api/register", s.register)
 	mux.HandleFunc("POST /api/login", s.login)
+	// 4.0：找回口令（恢复码），不需要登录，失败限速
+	mux.HandleFunc("POST /api/recover", s.recover)
+	mux.HandleFunc("GET /api/signup", s.signupInfo)
 
 	mux.HandleFunc("POST /api/logout", s.auth(s.logout))
 	mux.HandleFunc("GET /api/me", s.auth(s.me))
 
 	// 3.1：改密、会话管理、连接授权、设备心跳、统计
 	mux.HandleFunc("POST /api/password", s.auth(s.changePassword))
+	mux.HandleFunc("POST /api/recovery/rotate", s.auth(s.rotateRecovery))
 	mux.HandleFunc("GET /api/sessions", s.auth(s.listSessions))
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.auth(s.killSession))
 	mux.HandleFunc("POST /api/devices/{id}/authz", s.auth(s.deviceAuthz))
@@ -241,14 +245,28 @@ type authResp struct {
 	User      *User  `json:"user"`
 }
 
-// register 只在库里一个账号都没有时开放：第一个注册的人就是管理员。
-// 之后加人必须由管理员在 /api/users 创建，公开注册永久关闭。
+// signupInfo 给客户端登录页展示「这个节点能不能自助注册」。
+func (s *Server) signupInfo(w http.ResponseWriter, r *http.Request) {
+	n, _ := s.st.CountUsers()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "users": n, "allow_signup": s.signupAllowed(), "mode": s.mode,
+	})
+}
+
+// register 首次注册（库空）建管理员；库里已有账号时，看节点开没开自助注册：
+// 开着就建普通成员账号，关了就必须让管理员在管理台建号。
+// 无论哪种，成功时都会发一串恢复码（明文只回这一次），忘记口令时靠它自助重置。
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
-	if n, err := s.st.CountUsers(); err != nil {
+	n, err := s.st.CountUsers()
+	if err != nil {
 		fail(w, http.StatusInternalServerError, "读取账号数失败")
 		return
-	} else if n > 0 {
-		fail(w, http.StatusForbidden, "账号库已初始化，请让管理员在账号管理里添加")
+	}
+	role := "user"
+	if n == 0 {
+		role = "admin"
+	} else if !s.signupAllowed() {
+		fail(w, http.StatusForbidden, errSignupClosed.Error())
 		return
 	}
 	var req struct {
@@ -269,11 +287,16 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	u, err := s.st.CreateUser(name, hash, "admin")
+	u, err := s.st.CreateUser(name, hash, role)
+	if errors.Is(err, ErrDuplicate) {
+		fail(w, http.StatusConflict, "用户名已存在")
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusConflict, "创建账号失败："+err.Error())
 		return
 	}
+	code, _ := s.issueRecovery(u.ID)
 	plain, h, err := newToken()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "生成令牌失败")
@@ -284,8 +307,15 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "创建会话失败")
 		return
 	}
-	s.st.Audit(u.ID, "register_admin", u.Username, clientIP(r), "")
-	writeJSON(w, http.StatusCreated, authResp{Token: plain, ExpiresAt: exp, User: u})
+	action := "register_user"
+	if role == "admin" {
+		action = "register_admin"
+	}
+	s.st.Audit(u.ID, action, u.Username, clientIP(r), "")
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"token": plain, "expires_at": exp, "user": u, "recovery_code": code,
+		"note": "这串恢复码只显示这一次，忘记口令时靠它找回，请抄好",
+	})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
