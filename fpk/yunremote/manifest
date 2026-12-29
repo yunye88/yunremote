@@ -1,5 +1,5 @@
 appname         = yunremote
-version         = 4.1.1
+version         = 4.1.2
 display_name    = 雲远程
 desc            = 雲远程是一套自托管的远程控制与内网穿透：装在本机后静默运行，负责让手机或异地电脑连回家里的机器，并把家里的服务映射出去。全部中文，作者 雲晔，开源 AGPL-3.0。节点版：本机不存用户数据，账号与设备全部走主节点，管理台只调本机基础参数。访问令牌见应用数据目录里的 config.json 与 token.txt。
 platform        = x86

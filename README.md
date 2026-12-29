@@ -24,7 +24,7 @@
 
 ### Windows
 
-下载 [`YunRemote-Setup-4.1.1.exe`](https://github.com/yunye88/yunremote/releases/download/v4.1.1/YunRemote-Setup-4.1.1.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-4.1.2.exe`](https://github.com/yunye88/yunremote/releases/download/v4.1.2/YunRemote-Setup-4.1.2.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个图标：**雲远程**。双击它 ——
 
@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 
 ### 飞牛 NAS（fnOS）
 
-应用中心 → 手动安装 → 选 `yunremote-4.1.1.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
+应用中心 → 手动安装 → 选 `yunremote-4.1.2.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
 
 装完的效果：
 
@@ -57,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 命令行安装（没有图形界面时）：
 
 ```bash
-sudo appcenter-cli install-fpk yunremote-4.1.1.fpk -v 3
+sudo appcenter-cli install-fpk yunremote-4.1.2.fpk -v 3
 sudo appcenter-cli start yunremote
 ```
 
@@ -69,10 +69,10 @@ sudo appcenter-cli start yunremote
 
 **① 装 App（推荐）**
 
-下载 [`YunRemote-4.1.1-android.apk`](https://github.com/yunye88/yunremote/releases/download/v4.1.1/YunRemote-4.1.1-android.apk)，传到手机点开安装（第三方自签包，系统会提示「未知来源」，允许一次即可）。支持 Android 5.0 以上，鸿蒙 4.x 也装得上。
+下载 [`YunRemote-4.1.2-android.apk`](https://github.com/yunye88/yunremote/releases/download/v4.1.2/YunRemote-4.1.2-android.apk)，传到手机点开安装（第三方自签包，系统会提示「未知来源」，允许一次即可）。支持 Android 5.0 以上，鸿蒙 4.x 也装得上。
 
 - **不在家也能连（2.0.0）**：首页「外网通道」卡片点「开启」，系统授权一次 VPN，手机就进了家里的虚拟网。4G、公司网、别人家 Wi-Fi 下，`192.168.0.x:8899` 和连自家 Wi-Fi 时一样用
-- 首页五块：品牌区（云标 + `v4.1.1` + 作者 + GitHub 入口）、账号条（没登录就是一个入口）、「连接这台电脑」（地址 + 六位访问码 + 连接 / 扫描 / 粘贴链接）、外网通道、我的设备（状态点 + 名字 + 地址 · 在线版本）；底栏三格：设备 / 账户 / 设置
+- 首页五块：品牌区（云标 + `v4.1.2` + 作者 + GitHub 入口）、账号条（没登录就是一个入口）、「连接这台电脑」（地址 + 六位访问码 + 连接 / 扫描 / 粘贴链接）、外网通道、我的设备（状态点 + 名字 + 地址 · 在线版本）；底栏三格：设备 / 账户 / 设置
 - 打开先过账号门：登录成功才进首页，也可以点「以后再说」只用识别码直连
 - 点一台设备进设备页：识别码大号等宽、访问码默认遮起来点「显示」才出现、在线状态带版本号，下面是「桌面控制」「只看画面」和这台设备的操作记录（存在手机本地，可清空）
 - 远控页是原生的：画面走电脑端 MJPEG 长连接自己解帧，触摸按 FIT_CENTER 的显示矩形换算成 0~1 坐标注入键鼠；工具条有左/右键切换、滚轮上下、键盘（发文字或单发回车），断了给原因和「点这里重试」
@@ -257,13 +257,14 @@ python tools\build_android.py                      # 出 dist\YunRemote-<ver>-an
 飞牛应用包要装到机器上时，在 NAS 上打一次包（会补 checksum）：
 
 ```bash
-tar -xzf yunremote-4.1.1.fpk -C /tmp/ypkg
+tar -xzf yunremote-4.1.2.fpk -C /tmp/ypkg
 fnpack build -d /tmp/ypkg --nosign          # 出 /tmp/yunremote.fpk
 sudo appcenter-cli install-fpk /tmp/yunremote.fpk -v 3
 ```
 
 ## 版本变化
 
+- **4.1.2**：**外网通道改成能自证，顺带修掉远控报错的误导**。① 网络侧核查：家里宽带是独占公网 IP（58.51.88.67，与 `nas00.cn` 解析一致），但爱快上没有任何端口映射指向 NAS 或电脑，公网 8443 / 8899 / 8090 / 8088 / 18899 全部 refused——「域名中转」和「手机直连电脑」都得先在路由器开端口；本次按「不开任何公网端口」的组网方案走。② 组网实测（NAS 192.168.0.21）：`easytier-core 2.7.2` 在跑（tun0 `10.144.144.1/24`，`-n 192.168.0.0/24` 宣告家里网段），用手机端同一份 TOML（同网名同密钥、`no_tun`）另起一个客户端实例，20 秒内与 NAS 节点 `3452659440` 建立 TCP/UDP 连接——公共节点中继、凭据、版本、网段宣告全都可用；`data/mesh.log` 里此前只有 NAS 自己在网，说明手机侧从未真正加入过这张网。③ 手机端 `Mesh`：改为先按 `no_tun` 起内核（网卡只由 VpnService 建），去掉原来必然白失败一次的那步；新增 `Mesh.probe()`——通道起来后真的去敲 `http://192.168.0.60:8899/api/ping`，首页外网通道卡直接显示「已连接 · 10.144.144.x · 电脑 192.168.0.60:8899 已通」，不通时写明是超时、被拒，还是「通道还没把家里的网段带过来」。④ 远控报错修正：`RemoteActivity` 原来只把 `text/*` 当网页，桌面端回的 JSON 错误（「本机没抓到画面」「本机没打开允许远程观看」）被当成 MJPEG 解析，最后统一报「画面流被关掉了」；现在 `Content-Type` 不是 `multipart` 就按错误处理并显示电脑端原话，流真断了才提示「画面流被电脑端关掉了（点重试）」，连接失败且通道开着时先跑一次 `probe()` 再给结论。⑤ 通道开着时设备行不再写「不在线」，改显示「经外网通道」；版本常量与三端产物同步 4.1.2。
 - **4.1.1**：**修掉手机上「地址输了进不去 / 没登录看到设备 / 点了远控没画面」这三件实测反馈**。① 登录：`AccountActivity` 不再原样拿用户填的地址去连——`http://…:8443` 是明文打 TLS 口，握手阶段就被断开，看着像地址白填了；新增 `fixUrl()` 按端口把协议改对（8443 → `https://`，无 scheme 自动补 `http://`，去尾斜杠），保存时回填规范化后的地址，请求失败还会带上 HTTP 状态与返回体前 90 字，网络异常翻成中文（连不上 / TLS 握手失败 / 超时三类各有说法）。② 设备可见：设备列表存的是这台手机的 `SharedPreferences`，与登录态无关，本来就是「不登录也能直连」的设计；首页设备区补一行说明「这些设备记在这台手机上，不登录也能连；登录账号只是多一层权限与同步」，不再让人以为越权。③ 远控：桌面端 `rd.go` 新增**本机直出**通道——`/api/rd/stream` 原来只认「看着对端」（打的是 `peer_code`），手机点「控制这台电脑」次次打到另一台设备；现在 `code=self` 或本机识别码走 `net.Pipe` 在本进程里跑一条 `rd.Handle(CmdScreen)`，不经通道、不用配对码，访问码仍由 `gateLAN` 把关，`/api/rd/input`、`/api/rd/monitors`、`/api/rd/reset` 同步接上。安卓端补上漏掉的访问码：`RemoteActivity` 请求改成 `/api/rd/stream?code=self&k=<访问码>`（输入也带），`Content-Type` 是 `text/*` 时按网页/错文本处理（识别「访问码」「允许手机访问」给具体指引，其余剥标签），网络异常翻中文，失败提示从 46 字放宽到 120 字；键鼠事件被电脑端拒绝时不再静默，底部提示条写明原因（例如「本机没打开「允许操作」」）并 5 秒后自动收回操作说明。④ 实测（本机 4.1.1）：`/api/rd/stream?code=self` 回环 0.5 秒拿到 20 KB 帧流、局域网 `?code=self&k=271828` 同样 `multipart/x-mixed-replace`、不带 k 仍回访问码网页；`/api/rd/input` 单事件与数组均 `{"ok":true}`（滚轮/按下/移动/抬起四条真实事件全通）。⑤ 版本常量（`VERSION`、`account/main.go`、`hub/main.go`、`app/internal/core/config.go`）同步 4.1.1，三端产物重出
 - **4.1.0**：**安卓端换成纯原生界面，远控页不再用 WebView**。① 新增 `DeviceActivity`：点设备先进设备页——在线点 + 状态（带对端版本）、设备名、地址（等宽字体）、访问码 26sp 等宽大字（默认 `••••••`，点「显示」才出现）、「桌面控制」「只看画面」两个入口，下面是这台设备最近 12 条操作记录（存本机 `SharedPreferences`，`Store.addLog / logs / clearLogs`，可一键清空）。② 首页重排为品牌区（46dp 云标 + `v4.1.1` 胶囊 + `作者：雲晔` + GitHub 胶囊）、账号条（登录显示名字与角色，没登录整条可点进账号页）、「连接这台电脑」卡（地址 + 六位访问码 + 连接 / 扫描同一 Wi-Fi / 粘贴链接）、外网通道卡、我的设备（状态点 + 名字 + 地址 · 在线版本 + `›`）、`＋ 添加`，底部固定三格导航（设备 / 账户 / 设置）。③ `RemoteActivity` 整段重写：不再创建 `WebView`，改成自己连 `GET /api/rd/stream`（MJPEG 长连接）、自己解 multipart 分帧、`BitmapFactory` 解 JPEG 贴到 `ImageView`，状态栏实时显示「N 帧/秒 · 宽×高」；触摸按 FIT_CENTER 的显示矩形换算成 0~1 归一化坐标，按下发 `d`、拖动发 `m`（40ms 节流）、抬起发 `u`，POST `/api/rd/input`；底部工具条有左/右键切换、滚轮↑↓、键盘（`txt` 文本或单发 `Enter`），发送线程带 6 条队列、满了丢最旧的移动事件；连不上直接给原因 + 「点这里重试」。④ 启动登录门保留：没登录先出「登录雲远程」，可点「以后再说」只用识别码直连。⑤ 包体检查：新 `classes.dex` 里 `WebView` 字符串零命中，`/api/rd/stream`、`/api/rd/input`、`桌面控制`、`只看画面` 均在；`versionCode 40100 / versionName 4.1.0`，`VERSION` 与 `account/main.go`、`hub/main.go`、`app/internal/core/config.go` 三处常量同步到 4.1.0。桌面端与飞牛包的代码本版未改，仅随版本号重出
 - **4.0.1**：**管理台改角色真落库 + 桌面端账户/设置改原位展开**。① 修「成员页点提为管理员没反应」：`PATCH /api/users/{id}` 原来只处理 `status` 与 `password`，`role` 被静默忽略却照回 `{"ok":true}`，所以界面提示已改、库里角色没动；现在校验角色只能是 `admin` / `user`、禁止把自己降为成员、调 `SetUserRole` 真写库并记一条 `user_role` 审计。实测飞牛 4.0.1 上点按钮：`yun` 点「降为成员」→ 库里变 `user`，再点「提为管理员」→ 库里变 `admin`；admin 点自己的「降为成员」被拒。② 桌面端**账户**与**设置**两页不再切右栏：`.col3` 整列隐藏、网格从 `212px + 336px + 1fr` 变 `212px + 1fr`，菜单点开就在下面原位展开对应表单（修改口令 / 恢复码 / 退出登录 / 软件更新 / 关于 / 后台服务 / 被控权限），再点一次收起；只有**远程协助**与**设备列表**保留三栏式。③ 版本常量（`account/main.go`、`hub/main.go`、`app/internal/core/config.go`）与 `VERSION` 同步到 4.0.1，新增单测 `TestPatchUserRole`（改角色 / 非法角色 / 禁止自降 / 审计四条），`account` 模块 `go test ./...` 全绿。④ 飞牛主节点版已换装 4.0.1（`/api/health` → `{"mode":"master","version":"4.0.1"}`），桌面安装包、安卓 APK、成员版 fpk 一并出 4.0.1。提示：节点重装（先 `uninstall` 再 `install`）后账号库里设备表是空的，设备列表会显示 0 台，用 6 位绑定码重新绑一次本机即可恢复

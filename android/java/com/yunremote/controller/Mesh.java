@@ -10,6 +10,10 @@ import com.easytier.jni.EasyTierJNI;
 
 import org.json.JSONObject;
 
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
 /**
  * 外网通道：把组网内核（EasyTier）直接装进 App。
  *
@@ -36,6 +40,9 @@ public final class Mesh {
     /** 家里局域网段，由 NAS 宣告过来。 */
     public static final String LAN_CIDR = "192.168.0.0/24";
     public static final String VNET_CIDR = "10.144.144.0/24";
+    /** 通道开着时手机要连的那台电脑：家里局域网的地址，经 NAS 子网代理过去。 */
+    public static final String TARGET_HOST = "192.168.0.60";
+    public static final int TARGET_PORT = 8899;
     /** 请求系统 VPN 授权的 requestCode。 */
     public static final int REQ_VPN = 1001;
 
@@ -135,12 +142,12 @@ public final class Mesh {
                 int rc;
                 String err = "";
                 try {
-                    // 先按「要接管 TUN」启动；万一这版内核不接受，退一步用 no_tun 起来，
-                    // 至少能让用户看到实例状态和具体错在哪。
-                    rc = EasyTierJNI.runNetworkInstance(config(app, false));
+                    // 网卡一定由 VpnService 建，内核这边先按 no_tun 起实例，
+                    // 等 tun 描述符到了再用 setTunFd 交接。先按有网卡启动只会白失败一次。
+                    rc = EasyTierJNI.runNetworkInstance(config(app, true));
                     if (rc != 0) {
                         err = safeError();
-                        rc = EasyTierJNI.runNetworkInstance(config(app, true));
+                        rc = EasyTierJNI.runNetworkInstance(config(app, false));
                         if (rc != 0) {
                             err = safeError();
                         }
@@ -200,6 +207,55 @@ public final class Mesh {
                 }
             }
         }, "mesh-stop").start();
+    }
+
+    /**
+     * 通道层面的连通自检：直接去敲电脑的 /api/ping。
+     *
+     * <p>通道开着不等于能到电脑——NAS 那边的子网代理、电脑有没有开机、地址对不对，
+     * 都要真的发一个请求才知道。界面拿这个结果显示「电脑已通 / 电脑未通」。
+     *
+     * @return null 表示通了；否则是一句给人看的原因
+     */
+    public static String probe() {
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL("http://" + TARGET_HOST + ":" + TARGET_PORT + "/api/ping");
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setConnectTimeout(3000);
+            conn.setReadTimeout(3000);
+            conn.setRequestProperty("Accept", "application/json");
+            int sc = conn.getResponseCode();
+            if (sc != 200) return "电脑回了 " + sc;
+            InputStream in = conn.getInputStream();
+            byte[] buf = new byte[1024];
+            int n = in.read(buf);
+            in.close();
+            if (n <= 0) return "电脑没回内容";
+            String body = new String(buf, 0, n, "UTF-8");
+            if (body.contains("yunremote") || body.contains("kind")) return null;
+            return "电脑端口上不是雲远程";
+        } catch (Throwable t) {
+            String m = String.valueOf(t.getMessage());
+            String low = m.toLowerCase();
+            if (low.contains("timed out") || low.contains("timeout")) {
+                return "到 " + TARGET_HOST + " 超时（电脑没开机，或通道还没通）";
+            }
+            if (low.contains("refused")) {
+                return TARGET_HOST + " 拒绝连接（电脑端软件没运行）";
+            }
+            if (low.contains("unreachable") || low.contains("no route")) {
+                return "通道还没把家里的网段带过来";
+            }
+            return m.length() == 0 ? "连不上电脑" : m;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** 给界面显示的目标地址。 */
+    public static String target() {
+        return TARGET_HOST + ":" + TARGET_PORT;
     }
 
     /**

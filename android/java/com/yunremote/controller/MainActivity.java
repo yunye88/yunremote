@@ -505,7 +505,8 @@ public class MainActivity extends Activity {
                             View dot = dotMap.get(d.key());
                             if (v == null) return;
                             if (f == null) {
-                                v.setText(d.addr() + " · 不在线");
+                                // 4G 下裸探局域网地址必然探不到，开了外网通道就别写「不在线」误导人
+                                v.setText(d.addr() + (Mesh.on(MainActivity.this) ? " · 经外网通道" : " · 不在线"));
                                 v.setTextColor(Ui.sub(dark));
                                 Ui.paintDot(dot, false);
                             } else {
@@ -596,7 +597,7 @@ public class MainActivity extends Activity {
         box.addView(head, hlp);
 
         TextView sub = Ui.label(this,
-                "不用连 Wi-Fi。手机和家里电脑进同一个虚拟局域网，4G 下打开直接连 192.168.0.x。",
+                "不用连 Wi-Fi。开启后手机和家里电脑进同一个虚拟局域网，4G 下直接用 " + Mesh.target() + " 连。",
                 12f, Ui.sub(dark), false);
         sub.setLineSpacing(Ui.dp(this, 3), 1f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -628,7 +629,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (!Mesh.libReady()) {
-            Ui.toast(this, "这台手机的架构没打包组网内核");
+            Ui.toast(this, "这版安装包没带上组网内核，重装 arm64 版安装包");
             return;
         }
         Intent prep = Mesh.authIntent(this);
@@ -668,14 +669,23 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 final org.json.JSONObject st = Mesh.status();
+                final boolean running = st.optBoolean("running", false);
+                final String ip = st.optString("ip", Mesh.ip(MainActivity.this));
+                // 通道起来了还要再验一次「能不能真到电脑」，不然用户看到「已连接」却连不上会懵
+                final String probeErr = running ? Mesh.probe() : null;
                 runOnUiThread(new Runnable() {
                     public void run() {
                         if (meshState == null) return;
                         if (!Mesh.on(MainActivity.this)) return;
-                        if (st.optBoolean("running", false)) {
-                            String ip = st.optString("ip", Mesh.ip(MainActivity.this));
-                            meshState.setText("已连接 · " + ip);
-                            meshState.setTextColor(0xFF34C759);
+                        if (running) {
+                            if (probeErr == null) {
+                                meshState.setText("已连接 · " + ip + " · 电脑 " + Mesh.target() + " 已通");
+                                meshState.setTextColor(0xFF34C759);
+                            } else {
+                                meshState.setText("已连接 · " + ip + " · 电脑未通");
+                                meshState.setTextColor(Ui.DANGER);
+                                Ui.toast(MainActivity.this, probeErr);
+                            }
                         } else {
                             String e = st.optString("error", "");
                             meshState.setText(e.length() > 0 ? "未连上" : "正准备…");

@@ -278,8 +278,9 @@ public class RemoteActivity extends Activity {
 
             String ct = conn.getContentType();
             String ctLow = ct == null ? "" : ct.toLowerCase(Locale.US);
-            // 电脑端回了网页/错文本：多半是没带访问码，或者「允许手机访问」没开
-            if (ctLow.contains("text/")) {
+            // 电脑端回的不是画面流（网页 / JSON 错误）：把里面那句人话挑出来显示。
+            // 4.1.2 之前只认 text/*，JSON 错误被当成画面流去解析，最后报「画面流被关掉了」，误导。
+            if (!ctLow.contains("multipart")) {
                 fail(gateText(readAll(raw)));
                 return;
             }
@@ -291,7 +292,7 @@ public class RemoteActivity extends Activity {
                 boolean blank = false;
                 while (alive) {
                     String line = readLine(in);
-                    if (line == null) throw new java.io.IOException("画面流被关掉了");
+                    if (line == null) throw new java.io.IOException("画面流被电脑端关掉了（点重试）");
                     String low = line.toLowerCase(Locale.US);
                     if (low.startsWith("content-length:")) {
                         try {
@@ -379,7 +380,14 @@ public class RemoteActivity extends Activity {
         if (low.contains("failed to connect") || low.contains("connection refused")
                 || low.contains("econnrefused") || low.contains("no route to host")
                 || low.contains("network is unreachable")) {
-            return "连不上 " + host + ":" + port + "：电脑没开机、软件没运行，或手机不在同一个 Wi‑Fi";
+            String tip = "连不上 " + host + ":" + port + "：电脑没开机、软件没运行，或手机不在同一个 Wi‑Fi";
+            if (Mesh.on(this)) {
+                String p = Mesh.probe();
+                tip = p == null
+                        ? "通道是通的，但没连上 " + host + ":" + port + "：确认电脑地址写的是 " + Mesh.target()
+                        : p + "（外网通道已开）";
+            }
+            return tip;
         }
         if (low.contains("timed out") || low.contains("timeout")) {
             return "等画面超时：电脑端有回应但没给图像，去「设置」里确认已允许远程观看";
