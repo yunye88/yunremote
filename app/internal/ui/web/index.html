@@ -308,8 +308,11 @@
   }
 
   /* ================= 3.0 · 向日葵式外壳（只覆盖，不动原有规则） ================= */
-  .shell{display:grid;grid-template-columns:84px 1fr;align-items:stretch}
-  .side{width:84px;padding:14px 8px 16px;align-items:center}
+  .shell{display:grid;grid-template-columns:84px 292px minmax(0,1fr);grid-template-rows:52px minmax(0,1fr);
+    gap:14px;padding:14px;height:100%}
+  .topbar{grid-column:1/-1;grid-row:1}
+  .side{grid-row:2;width:84px;padding:12px 8px 14px;align-items:center}
+  main{grid-row:2;min-width:0}
   .side .btext,.side .gh,.side .foot{display:none}
   .side .brand{padding:0;justify-content:center;margin-bottom:14px;gap:0}
   .side .logo{width:40px;height:40px;border-radius:12px}
@@ -320,18 +323,19 @@
     font-size:10.5px;line-height:1.2;border-radius:12px;text-align:center;letter-spacing:0}
   .side .nav button .ico,.side .nav button .ico svg{width:20px;height:20px}
 
-  /* 功能宫格：进设备先看到六个方块，向日葵的招牌那一层 */
-  .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-  .tile{display:flex;flex-direction:column;gap:9px;padding:16px 15px;border:1px solid var(--hair);
-    border-radius:16px;background:var(--glass-2);cursor:pointer;text-align:left;color:inherit;font:inherit;
+  /* 功能宫格：六格一排，图标在上、名字、小字，和向日葵一台设备一屏的排法一致 */
+  .tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+  .tile{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 10px;border:1px solid var(--hair);
+    border-radius:16px;background:var(--glass-2);cursor:pointer;text-align:center;color:inherit;font:inherit;
     transition:transform .18s var(--ease),background .18s var(--ease),box-shadow .18s var(--ease)}
   .tile:hover{transform:translateY(-2px);background:var(--glass-3);box-shadow:0 16px 30px -20px rgba(24,34,64,.5)}
   .tile:active{transform:translateY(0) scale(.99)}
-  .tile .ti{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#fff;
-    background:linear-gradient(160deg,#54b8ff,#0a6be8);box-shadow:0 8px 18px -9px rgba(10,107,232,.85)}
-  .tile .ti svg{width:18px;height:18px}
-  .tile b{font-size:13.5px;font-weight:600}
-  .tile span{font-size:11.5px;color:var(--muted);line-height:1.5}
+  .tile .ti{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;color:#fff;
+    background:linear-gradient(160deg,#54b8ff,#0a6be8);box-shadow:0 10px 22px -10px rgba(10,107,232,.9)}
+  .tile .ti svg{width:21px;height:21px}
+  .tile b{font-size:13px;font-weight:600}
+  .tile span{font-size:11px;color:var(--muted);line-height:1.45}
+  @media (max-width:1320px){ .tiles{grid-template-columns:repeat(3,minmax(0,1fr))} }
   .tile.gray .ti{background:linear-gradient(160deg,#a8b0bf,#7d8798);box-shadow:none}
   .tile.gray{opacity:.72}
 
@@ -346,11 +350,102 @@
     main{padding-bottom:86px}
     .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   }
+  /* ---------- 顶栏 ---------- */
+  .topbar{display:flex;align-items:center;gap:14px;padding:0 16px 0 10px;border-radius:18px;
+    background:var(--glass);border:1px solid var(--stroke);box-shadow:var(--shadow),var(--inner);
+    backdrop-filter:blur(44px) saturate(200%);-webkit-backdrop-filter:blur(44px) saturate(200%)}
+  .topbar .brand{padding:0;gap:9px;flex:none}
+  .topbar .logo{width:30px;height:30px;border-radius:9px}
+  .topbar .logo svg{width:18px;height:18px}
+  .topbar .btext b{font-size:14.5px}
+  .topbar .btext span.mono{font-size:11px;color:var(--muted)}
+  .topbar .search{flex:1;max-width:420px;margin-left:auto;display:flex;align-items:center;gap:8px;
+    padding:7px 12px;border-radius:11px;background:var(--glass-2);border:1px solid var(--hair)}
+  .topbar .search svg{width:14px;height:14px;color:var(--muted);flex:none}
+  .topbar .search input{all:unset;flex:1;font:inherit;font-size:12.5px;color:var(--text);min-width:0}
+  .topbar .search input::placeholder{color:var(--muted)}
+  .iconbtn{all:unset;width:32px;height:32px;border-radius:10px;display:grid;place-items:center;cursor:pointer;
+    color:var(--text-2);background:var(--glass-2);border:1px solid var(--hair);transition:background .2s var(--ease),color .2s var(--ease)}
+  .iconbtn:hover{background:var(--glass-3);color:var(--text)}
+  .iconbtn svg{width:15px;height:15px}
+  .acct{display:flex;align-items:center;gap:9px;padding:5px 12px 5px 5px;border-radius:12px;cursor:pointer;
+    background:var(--glass-2);border:1px solid var(--hair)}
+  .acct .av{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:600;
+    background:linear-gradient(160deg,#54b8ff,#0a6be8)}
+  .acct .who{font-size:12px;line-height:1.25}
+  .acct .who i{display:block;font-style:normal;font-size:10.5px;color:var(--muted)}
+
+  /* ---------- 中列：设备列表常驻 ---------- */
+  .devcol{grid-row:2;display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:var(--r-lg);
+    background:var(--glass);border:1px solid var(--stroke);box-shadow:var(--shadow),var(--inner);
+    backdrop-filter:blur(44px) saturate(200%);-webkit-backdrop-filter:blur(44px) saturate(200%);
+    overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+  .seg{display:flex;gap:4px;padding:3px;border-radius:11px;background:var(--glass-2);border:1px solid var(--hair)}
+  .seg button{all:unset;flex:1;text-align:center;padding:6px 8px;border-radius:9px;font-size:12px;color:var(--text-2);cursor:pointer;
+    transition:background .2s var(--ease),color .2s var(--ease)}
+  .seg button.on{background:var(--blue);color:#fff;font-weight:600}
+  .devsec{font-size:11px;color:var(--muted);padding:2px 4px;display:flex;align-items:center;justify-content:space-between}
+  .devsec b{font-weight:600;color:var(--text-2)}
+  .devlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+  .devlist li{display:flex;gap:9px;align-items:center;padding:9px 10px;border-radius:12px;cursor:pointer;
+    background:var(--glass-2);border:1px solid transparent;transition:background .2s var(--ease),border-color .2s var(--ease)}
+  .devlist li:hover{background:var(--glass-3)}
+  .devlist li.on{background:rgba(10,124,255,.14);border-color:rgba(10,124,255,.42)}
+  .devlist li .dic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;color:var(--text-2);
+    background:var(--glass-3);border:1px solid var(--hair)}
+  .devlist li .dic svg{width:15px;height:15px}
+  .devlist li .grow{min-width:0;flex:1}
+  .devlist li .grow b{display:block;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .devlist li .grow i{display:block;font-style:normal;font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .devlist li .dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--muted);opacity:.5}
+  .devlist li .dot.ok{background:var(--green);opacity:1;box-shadow:0 0 0 3px rgba(51,196,107,.18)}
+  .devadd{all:unset;display:flex;align-items:center;justify-content:center;gap:6px;margin-top:auto;padding:8px;
+    border-radius:11px;font-size:12px;color:var(--text-2);cursor:pointer;background:var(--glass-2);border:1px dashed var(--hair)}
+  .devadd:hover{color:var(--text);background:var(--glass-3)}
+
+  /* ---------- 详情头 + 属性卡 + 开关行 ---------- */
+  .dvhead{display:flex;align-items:center;gap:12px;padding:2px 2px 4px}
+  .dvhead .dvn{font-size:19px;font-weight:650;letter-spacing:.2px}
+  .dvhead .dvs{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .dvhead .dvs .dot{width:7px;height:7px;border-radius:50%;background:var(--muted)}
+  .dvhead .dvs .dot.ok{background:var(--green);box-shadow:0 0 0 3px rgba(51,196,107,.18)}
+  .dvhead .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .props{display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:0;padding:16px 18px;border-radius:16px;
+    background:var(--glass-2);border:1px solid var(--hair)}
+  .props>div+div{border-left:1px solid var(--hair);padding-left:18px}
+  .props .pl{font-size:11px;color:var(--muted);margin-bottom:6px}
+  .props .pv{font-size:17px;font-weight:600;letter-spacing:.5px;font-variant-numeric:tabular-nums}
+  .props .pv.sm{font-size:12.5px;font-weight:500;letter-spacing:0;line-height:1.7}
+  .props .pv .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:1px}
+  .props .pv .dot.ok{background:var(--green)}
+  .props .pv .dot.off{background:var(--muted);opacity:.6}
+  .swlist{display:flex;flex-direction:column;border-radius:16px;overflow:hidden;
+    background:var(--glass-2);border:1px solid var(--hair)}
+  .swrow{display:flex;align-items:center;gap:12px;padding:13px 16px}
+  .swrow+.swrow{border-top:1px solid var(--hair)}
+  .swrow .t{flex:1;min-width:0}
+  .swrow .t b{display:block;font-size:13px;font-weight:600}
+  .swrow .t i{display:block;font-style:normal;font-size:11.5px;color:var(--muted);margin-top:1px}
+  .swrow .sw{cursor:pointer;flex:none}
+  .note{font-size:11.5px;color:var(--muted);padding:10px 14px;border-radius:12px;
+    border:1px dashed var(--hair);background:var(--glass-2)}
+
+  /* ---------- 手动主题切换（顶栏那个按钮） ---------- */
+  html[data-theme="light"] body{--bg:#eef1f7;--glass:rgba(255,255,255,.66);--glass-2:rgba(255,255,255,.44);
+    --glass-3:rgba(255,255,255,.8);--stroke:rgba(255,255,255,.72);--hair:rgba(17,24,39,.08);
+    --text:#0d1117;--text-2:#3b4250;--muted:#6b7385;--blue:#0a7cff;--green:#1a9e58}
+  html[data-theme="dark"] body{--bg:#0b0d12;--glass:rgba(30,34,44,.62);--glass-2:rgba(255,255,255,.05);
+    --glass-3:rgba(38,43,55,.82);--stroke:rgba(255,255,255,.08);--hair:rgba(255,255,255,.09);
+    --text:#f3f5f9;--text-2:#c9cfdc;--muted:#8d96a8;--blue:#3b9bff;--green:#33c46b}
+  /* 标题与两个状态点已经搬到顶栏，旧的页面条不再占位 */
+  .bar{display:none}
+  .topbar .pill{flex:none}
 </style>
+
 </head>
 <body>
 <div class="shell">
-  <aside class="side">
+  <header class="topbar">
     <div class="brand">
       <div class="logo" aria-hidden="true">
         <!-- 云朵标志：几何与 installer\icon.ico 同源（tools\make_icon.py 的 CLOUD_SEGS）
@@ -366,8 +461,24 @@
           <use href="#ycl" fill="url(#cloudG)" transform="translate(5.8,10.6) scale(0.42)"/>
         </svg>
       </div>
-      <div class="btext"><b>雲远程</b><span class="bmeta" id="ver">—</span></div>
+      <div class="btext"><b>雲远程</b><span class="mono" id="ver">—</span></div>
     </div>
+    <label class="search">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg>
+      <input id="devSearch" placeholder="搜索设备 / 识别码" autocomplete="off" spellcheck="false">
+    </label>
+    <button class="iconbtn" id="btnTheme" title="切换深浅色" aria-label="切换深浅色">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="3.1"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M12.8 3.2l-1.1 1.1M4.3 11.7l-1.1 1.1"/></svg>
+    </button>
+    <div class="acct" id="acctBtn" title="账号库装在飞牛应用包里，客户端登录在 3.1 接入">
+      <span class="av" id="acctAv">本</span>
+      <span class="who"><b id="acctName">本机</b><i id="acctNote">未登录 · 3.1 接账号</i></span>
+    </div>
+    <span class="pill" id="hubPill"><i class="d"></i>服务器 · —</span>
+    <span class="pill" id="kindPill"><i class="d"></i>通道 · —</span>
+  </header>
+
+  <aside class="side">
     <a class="gh" href="https://github.com/yunye88/yunremote" target="_blank" rel="noreferrer"
        title="GitHub 仓库：yunye88/yunremote">
       <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.5 15.6c.4.1.6-.2.6-.4v-1.4c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.2 1.9.9 2.3.7.1-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-3.9 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8a7.6 7.6 0 0 1 4 0c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.5.8 1.2.8 2.1 0 3-1.8 3.6-3.6 3.9.3.2.5.7.5 1.4v2.1c0 .2.2.5.6.4A8 8 0 0 0 8 0z"/></svg>
@@ -392,37 +503,53 @@
     <div class="foot">识别码是这台机器的身份证<br>换网络、换 IP 都不会变</div>
   </aside>
 
+  <aside class="devcol" aria-label="设备列表">
+    <div class="seg" id="devSeg">
+      <button class="on" data-seg="mine">我的设备</button>
+      <button data-seg="shared">共享给我</button>
+    </div>
+    <div class="devsec"><b id="devColTitle">我的设备</b><span id="devColCount">—</span></div>
+    <ul class="devlist" id="devColList">
+      <li><span class="dot"></span><div class="grow"><b>正在读取…</b></div></li>
+    </ul>
+    <button class="devadd" id="btnDevAdd">＋ 添加设备 / 绑定码</button>
+  </aside>
+
   <main>
     <div class="bar">
       <div><h1 id="title">概览</h1><p id="sub">正在读取状态…</p></div>
-      <div class="right">
-        <span class="pill" id="hubPill"><i class="d"></i>服务器 · —</span>
-        <span class="pill" id="kindPill"><i class="d"></i>通道 · —</span>
-      </div>
     </div>
 
     <!-- ========== 概览 ========== -->
     <section data-view="home" class="stack">
-      <div class="grid g3">
-        <div class="card">
-          <h2>本机识别码</h2>
-          <div class="code" id="code">—</div>
-          <div class="muted" id="name">—</div>
+      <div class="dvhead">
+        <div>
+          <div class="dvn" id="dvName">本机</div>
+          <div class="dvs"><span class="dot ok" id="dvDot"></span><span id="dvSub">正在读取…</span></div>
         </div>
-        <div class="card">
-          <h2>通道</h2>
-          <div class="kv"><span class="k">当前线路</span><span class="v" id="kindText">未连接</span></div>
-          <div class="row" style="margin-top:14px">
-            <button class="btn" id="btnConnect">建立通道</button>
-            <button class="ghost" id="btnDiagQuick">体检</button>
-          </div>
-        </div>
-        <div class="card">
-          <h2>会合服务器</h2>
-          <div class="kv"><span class="k">地址</span><span class="v mono" id="hubAddr" style="font-size:12px;word-break:break-all">—</span></div>
-          <div class="kv" style="margin-top:10px"><span class="k">状态</span><span class="v" id="hubText" style="font-size:13px">—</span></div>
+        <div class="acts">
+          <button class="ghost" id="dvRename">重命名</button>
+          <button class="btn" id="dvConnect">发起远控</button>
         </div>
       </div>
+
+      <div class="props">
+        <div>
+          <div class="pl">本机识别码</div>
+          <div class="pv mono" id="dvCode">—</div>
+        </div>
+        <div>
+          <div class="pl">访问密码</div>
+          <div class="pv mono" id="dvAccess">—</div>
+        </div>
+        <div>
+          <div class="pl">状态</div>
+          <div class="pv sm" id="dvStat"><div class="muted">正在读取…</div></div>
+        </div>
+      </div>
+
+      <!-- 旧识别码卡留在 DOM 里但隐藏：refresh() 还会往里写值 -->
+      <div style="display:none"><div class="code" id="code">—</div><div class="muted" id="name">—</div></div>
 
       <!-- 功能宫格：六个功能都在明面上，点一下就到对应页 -->
       <div class="card">
@@ -453,6 +580,47 @@
             <b>内网穿透</b><span>让手机在 4G 下进家里局域网</span>
           </button>
         </div>
+      </div>
+
+      <!-- 通道 / 会合服务器：连不上时才需要动手，所以放在宫格下面 -->
+      <div class="grid g2">
+        <div class="card">
+          <h2>通道</h2>
+          <div class="kv"><span class="k">当前线路</span><span class="v" id="kindText">未连接</span></div>
+          <div class="row" style="margin-top:14px">
+            <button class="btn" id="btnConnect">建立通道</button>
+            <button class="ghost" id="btnDiagQuick">体检</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>会合服务器</h2>
+          <div class="kv"><span class="k">地址</span><span class="v mono" id="hubAddr" style="font-size:12px;word-break:break-all">—</span></div>
+          <div class="kv" style="margin-top:10px"><span class="k">状态</span><span class="v" id="hubText" style="font-size:13px">—</span></div>
+        </div>
+      </div>
+
+      <!-- 无人值守：都是真实开关，改完立刻写回配置 -->
+      <div class="card">
+        <h2>无人值守 <span class="hint">开着就长期有效，重启也不会丢</span></h2>
+        <div class="swlist">
+          <div class="swrow">
+            <div class="t"><b>允许被控</b><i>别人能连进来看到这台电脑的画面</i></div>
+            <div class="sw" id="dwServe"></div>
+          </div>
+          <div class="swrow">
+            <div class="t"><b>允许操作键鼠</b><i>连上后能真的动鼠标键盘，关掉就只看不动</i></div>
+            <div class="sw" id="dwInput"></div>
+          </div>
+          <div class="swrow">
+            <div class="t"><b>远程文件传输</b><i>允许对端在两台机器之间搬文件</i></div>
+            <div class="sw" id="dwXfer"></div>
+          </div>
+          <div class="swrow">
+            <div class="t"><b>剪贴板同步</b><i>两边的纯文字可以直接取放</i></div>
+            <div class="sw" id="dwClip"></div>
+          </div>
+        </div>
+        <div class="note" style="margin-top:12px">访问密码校验、二次确认、授权名单三项，要等 3.1 把客户端接到飞牛的账号服务上（服务已经装好并在跑，接口都通了）。</div>
       </div>
 
       <div class="grid g2">
@@ -812,6 +980,7 @@
     $('#swServe').className='sw'+(serveOn?' on':'');
     $('#swRd').className='sw'+(rdOn?' on':'');
     $('#swRdInput').className='sw'+(rdInputOn?' on':''); $('#swLan').className='sw'+(lanOn?' on':'');
+    syncDetailSwitches(); paintDetail(s);
     $('#socksAddr').value = state.cfg.socks_addr || '127.0.0.1:1080';
     $('#setHub').value = state.cfg.hub || ''; $('#setToken').value = state.cfg.token || '';
     $('#setName').value = state.cfg.device_name || ''; $('#setUDP').value = state.cfg.udp_addr || ':43000';
@@ -1312,6 +1481,142 @@
     if(t && titles[t] && t !== tab) go(t);
   });
   setInterval(()=>{ if(!document.hidden) refresh(); }, 5000);
+
+  /* ================= 3.0 三栏外壳：顶栏 / 设备列 / 详情 ================= */
+  let devCache = [], devSelf = '';
+
+  function paintDetail(s){
+    const cfg = state.cfg || {};
+    const plat = s.platform==='windows' ? 'Windows' : s.platform==='linux' ? 'Linux' : (s.platform||'');
+    if($('#dvName')) $('#dvName').textContent = cfg.device_name || '本机';
+    if($('#dvSub')) $('#dvSub').textContent = plat + ' · 识别码 ' + fmtCode(s.code) +
+      (s.lan_url ? ' · 手机可访问' : ' · 手机访问未开');
+    if($('#dvCode')) $('#dvCode').textContent = fmtCode(s.code);
+    if($('#dvAccess')) $('#dvAccess').textContent = cfg.access_code || '未设置';
+    if($('#acctName')) $('#acctName').textContent = cfg.device_name || '本机';
+    if($('#acctAv')) $('#acctAv').textContent = (cfg.device_name || '本').slice(0,1);
+    if($('#dvStat')){
+      const rows = [
+        ['允许被控', !!cfg.serve_on],
+        ['手机访问', !!cfg.lan_on],
+        ['外网通道', !!(meshData && meshData.ok && meshData.reachable)]
+      ];
+      $('#dvStat').innerHTML = rows.map(r =>
+        '<div><span class="dot ' + (r[1]?'ok':'off') + '"></span>' + r[0] + '：' + (r[1]?'已开启':'未开启') + '</div>'
+      ).join('');
+    }
+  }
+
+  function syncDetailSwitches(){
+    const set = (id, on) => { const el = $('#'+id); if(el) el.className = 'sw' + (on?' on':''); };
+    set('dwServe', serveOn); set('dwInput', rdInputOn); set('dwXfer', xferOn); set('dwClip', clipOn);
+  }
+  $('#dwServe').onclick = ()=> saveConfig({serve_on: !serveOn});
+  $('#dwInput').onclick = ()=> saveConfig({rd_input: !rdInputOn});
+  $('#dwXfer').onclick  = ()=> saveConfig({xfer_on: !xferOn});
+  $('#dwClip').onclick  = ()=> saveConfig({clip_on: !clipOn});
+
+  $('#dvRename').onclick = async ()=>{
+    const cur = (state.cfg && state.cfg.device_name) || '';
+    const v = window.prompt('给这台设备起个名字（只改本机显示名）', cur);
+    if(v === null) return;
+    const name = v.trim(); if(!name || name === cur) return;
+    await saveConfig({device_name: name});
+  };
+  $('#dvConnect').onclick = ()=> go('remote');
+  $('#acctBtn').onclick = ()=>{
+    alert('账号库已经装在飞牛应用包里（yunremote-account，SQLite）：注册登录、设备绑定码、\n' +
+          '按人按设备授权、审计日志都能用，接口在 NAS 的 :8090。\n\n' +
+          '客户端登录界面和「共享给我」这一列要等 3.1 把桌面端接上去，\n' +
+          '这一版先用识别码直连，不等账号也能用。');
+  };
+
+  function renderDevCol(){
+    const ul = $('#devColList'); if(!ul) return;
+    const q = (($('#devSearch') && $('#devSearch').value) || '').trim().toLowerCase();
+    const segBtn = document.querySelector('#devSeg button.on');
+    const seg = segBtn ? segBtn.dataset.seg : 'mine';
+    const count = $('#devColCount'), title = $('#devColTitle');
+    if(title) title.textContent = seg==='mine' ? '我的设备' : '共享给我';
+    if(count) count.textContent = seg==='mine' ? (devCache.length + ' 台') : '0 台';
+    if(seg === 'shared'){
+      ul.innerHTML = '<li><span class="dot"></span><div class="grow"><b>还没有共享的设备</b>' +
+        '<i>3.1 接上飞牛账号后，别人共享给你的机器会出现在这里</i></div></li>';
+      return;
+    }
+    let list = devCache.filter(d => !q || ((d.name||'').toLowerCase().includes(q)) || (d.id||'').includes(q));
+    if(!list.length){
+      ul.innerHTML = '<li><span class="dot"></span><div class="grow"><b>' +
+        (devCache.length ? '没有匹配的设备' : '设备簿还是空的') +
+        '</b><i>' + (devCache.length ? '换个关键词试试' : '点下面「添加设备」看怎么绑') + '</i></div></li>';
+      return;
+    }
+    ul.innerHTML = '';
+    list.forEach(d => {
+      const self = d.id === devSelf;
+      const ts = d.last_seen ? new Date(d.last_seen).getTime() : 0;
+      const online = self || (ts && (Date.now() - ts) < 180000);
+      const li = document.createElement('li');
+      li.dataset.id = d.id;
+      li.innerHTML = '<span class="dic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
+        (self ? '<rect x="1.8" y="2.6" width="12.4" height="8.4" rx="1.6"/><path d="M5.8 13.6h4.4M8 11v2.6"/>'
+              : '<path d="M2.2 5.2 8 2.2l5.8 3-5.8 3z"/><path d="M2.2 5.2v5.6L8 14l5.8-3.2V5.2"/>') +
+        '</svg></span><div class="grow"><b>' + (d.name||'未命名') + (self?' · 本机':'') + '</b><i>' +
+        (d.platform||'') + ' · ' + fmtCode(d.id) + '</i></div><span class="dot ' + (online?'ok':'') + '"></span>';
+      li.onclick = ()=>{
+        document.querySelectorAll('#devColList li').forEach(x=>x.classList.remove('on'));
+        li.classList.add('on');
+        if(self){ go('home'); }
+        else {
+          const rp = $('#rdPeer'); if(rp) rp.value = d.id;
+          go('remote');
+          const n = $('#rdNote'); if(n) n.textContent = '已填入 ' + (d.name||d.id) + '，点「开始远控」连过去。';
+        }
+      };
+      ul.appendChild(li);
+    });
+  }
+
+  async function refreshDevCol(){
+    const r = await api('/api/devices');
+    if(!r.ok){
+      const ul = $('#devColList');
+      if(ul) ul.innerHTML = '<li><span class="dot bad"></span><div class="grow"><b>读不到设备簿</b><i>' +
+        (r.error||'') + '</i></div></li>';
+      return;
+    }
+    devCache = r.devices || []; devSelf = r.self || '';
+    renderDevCol();
+  }
+  if($('#devSearch')) $('#devSearch').oninput = renderDevCol;
+  if($('#devSeg')) $('#devSeg').onclick = (e)=>{
+    const b = e.target.closest('button'); if(!b) return;
+    document.querySelectorAll('#devSeg button').forEach(x=>x.classList.toggle('on', x===b));
+    renderDevCol();
+  };
+  if($('#btnDevAdd')) $('#btnDevAdd').onclick = ()=>{
+    go('devices');
+    alert('绑定新设备两种办法：\n\n' +
+          '① 那台电脑装好本软件后，设备簿里会自动出现（同一会合服务器 + 同一令牌）；\n' +
+          '② 用飞牛上的账号服务发 6 位绑定码（5 分钟一次性），客户端凭码认领，设备就挂到这个账号下。');
+  };
+
+  (function themeInit(){
+    try{
+      const t = localStorage.getItem('yr-theme');
+      if(t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
+    }catch(e){}
+  })();
+  $('#btnTheme').onclick = ()=>{
+    const cur = document.documentElement.dataset.theme ||
+      (window.matchMedia && window.matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try{ localStorage.setItem('yr-theme', next); }catch(e){}
+  };
+
+  refreshDevCol();
+  setInterval(refreshDevCol, 15000);
 })();
 </script>
 </body>
