@@ -596,6 +596,26 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request, u *User, devI
 		}
 		s.st.Audit(u.ID, "user_status", strconv.FormatInt(id, 10), clientIP(r), req.Status)
 	}
+	// 改角色：提为管理员 / 降为成员
+	if req.Role != "" {
+		if req.Role != "user" && req.Role != "admin" {
+			fail(w, http.StatusBadRequest, "角色只能是 admin 或 user")
+			return
+		}
+		if id == u.ID && req.Role != "admin" {
+			fail(w, http.StatusBadRequest, "不能把自己降为成员")
+			return
+		}
+		if err := s.st.SetUserRole(id, req.Role); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				fail(w, http.StatusNotFound, "账号不存在")
+				return
+			}
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.st.Audit(u.ID, "user_role", strconv.FormatInt(id, 10), clientIP(r), req.Role)
+	}
 	// 管理员重置口令：改完把该账号所有会话踢掉（管理员自己改自己的走 /api/password）
 	if req.Password != "" {
 		if id == u.ID {

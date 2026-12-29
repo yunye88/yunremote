@@ -29,8 +29,8 @@ func TestPasswordRoundTrip(t *testing.T) {
 	if VerifyPassword("这不是一个哈希", "whatever") {
 		t.Fatal("垃圾哈希不该通过")
 	}
-	if _, err := HashPassword("1234567"); err == nil {
-		t.Fatal("7 位口令应当被拒")
+	if _, err := HashPassword("12345"); err == nil {
+		t.Fatal("5 位口令应当被拒")
 	}
 }
 
@@ -92,10 +92,17 @@ func TestAuthFlow(t *testing.T) {
 	if reg.User.Role != "admin" || reg.User.Username != "owner" {
 		t.Fatalf("首个账号应为 admin/owner，得到 %+v", reg.User)
 	}
-	if code, _ := call(t, srv, "POST", "/api/register", "", map[string]string{
+	// 注册放开：后来者可以自助注册，但只能是普通成员
+	var reg2 authResp
+	if code, body := call(t, srv, "POST", "/api/register", "", map[string]string{
 		"username": "x2x", "password": "whatever123",
-	}); code != 403 {
-		t.Fatalf("二次公开注册应为 403，得到 %d", code)
+	}); code != 201 {
+		t.Fatalf("二次注册应为 201，得到 %d %v", code, body)
+	} else {
+		mustUnmarshal(t, body, &reg2)
+	}
+	if reg2.User.Role != "user" {
+		t.Fatalf("后来者应为普通成员，得到 %q", reg2.User.Role)
 	}
 
 	// 错口令 / 正确口令
@@ -231,6 +238,102 @@ func TestAuthFlow(t *testing.T) {
 	// 设备可被所有者删除
 	if code, body := call(t, srv, "DELETE", "/api/devices/"+itoa(devID), guestLogin.Token, nil); code != 404 {
 		t.Fatalf("guest 删设备 = %d %v", code, body)
+	}
+}
+
+// TestPatchUserRole 管理员在成员页「提为管理员 / 降为成员」要真的改库。
+func TestPatchUserRole(t *testing.T) {
+	st := openTestStore(t)
+	defer st.Close()
+	srv := httptest.NewServer(NewServer(st, "test").Handler())
+	defer srv.Close()
+
+	if code, _ := call(t, srv, "POST", "/api/register", "", map[string]string{
+		"username": "root", "password": "rootpass123",
+	}); code != 201 {
+		t.Fatalf("注册管理员 = %d", code)
+	}
+	var login authResp
+	if code, body := call(t, srv, "POST", "/api/login", "", map[string]string{
+		"username": "root", "password": "rootpass123",
+	}); code != 200 {
+		t.Fatalf("登录 = %d %v", code, body)
+	} else {
+		mustUnmarshal(t, body, &login)
+	}
+	if code, body := call(t, srv, "POST", "/api/users", login.Token, map[string]string{
+		"username": "member", "password": "memberpass123",
+	}); code != 201 {
+		t.Fatalf("建成员 = %d %v", code, body)
+	}
+
+	usersOf := func() map[string]User {
+		var out struct {
+			Users []User `json:"users"`
+		}
+		code, body := call(t, srv, "GET", "/api/users", login.Token, nil)
+		if code != 200 {
+			t.Fatalf("成员列表 = %d %v", code, body)
+		}
+		mustUnmarshal(t, body, &out)
+		m := map[string]User{}
+		for _, u := range out.Users {
+			m[u.Username] = u
+		}
+		return m
+	}
+
+	target := usersOf()["member"]
+	if target.ID == 0 || target.Role != "user" {
+		t.Fatalf("member 初始状态不对: %+v", target)
+	}
+	// 提为管理员
+	if code, body := call(t, srv, "PATCH", "/api/users/"+itoa(target.ID), login.Token, map[string]string{
+		"role": "admin",
+	}); code != 200 {
+		t.Fatalf("提权 = %d %v", code, body)
+	}
+	if got := usersOf()["member"]; got.Role != "admin" {
+		t.Fatalf("提权后角色应为 admin，实际 %q", got.Role)
+	}
+	// 降回成员
+	if code, body := call(t, srv, "PATCH", "/api/users/"+itoa(target.ID), login.Token, map[string]string{
+		"role": "user",
+	}); code != 200 {
+		t.Fatalf("降权 = %d %v", code, body)
+	}
+	if got := usersOf()["member"]; got.Role != "user" {
+		t.Fatalf("降权后角色应为 user，实际 %q", got.Role)
+	}
+	// 非法角色
+	if code, _ := call(t, srv, "PATCH", "/api/users/"+itoa(target.ID), login.Token, map[string]string{
+		"role": "root",
+	}); code != 400 {
+		t.Fatalf("非法角色应为 400，得到 %d", code)
+	}
+	// 不能把自己降为成员
+	if code, _ := call(t, srv, "PATCH", "/api/users/"+itoa(usersOf()["root"].ID), login.Token, map[string]string{
+		"role": "user",
+	}); code != 400 {
+		t.Fatalf("自降应为 400，得到 %d", code)
+	}
+	// 审计里要有 user_role
+	var audit struct {
+		Audit []AuditEntry `json:"audit"`
+	}
+	if code, body := call(t, srv, "GET", "/api/audit?limit=50", login.Token, nil); code != 200 {
+		t.Fatalf("审计 = %d %v", code, body)
+	} else {
+		mustUnmarshal(t, body, &audit)
+	}
+	found := false
+	for _, e := range audit.Audit {
+		if e.Action == "user_role" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("审计缺少 user_role")
 	}
 }
 
