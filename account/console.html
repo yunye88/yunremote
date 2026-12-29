@@ -312,7 +312,7 @@ async function renderUsers(p) {
     };
     const pwBtn = el("button", "sm", "重置口令");
     pwBtn.onclick = async () => {
-      const np = prompt("给 " + u.username + " 设新口令（至少 8 位）：");
+      const np = prompt("给 " + u.username + " 设新口令（至少 6 位）：");
       if (!np) return;
       try { await api("/api/users/" + u.id, { method: "PATCH", body: { password: np } }); toast("口令已重置，该账号其它会话请到「会话」里踢掉"); }
       catch (e) { toast(e.message, true); }
@@ -479,11 +479,11 @@ async function renderSettings(p) {
   p.appendChild(c1);
 
   const c2 = card("管理员口令", "改完当前会话保留，其它设备的登录全部作废。");
-  const pw1 = el("input"); pw1.type = "password"; pw1.placeholder = "新口令（至少 8 位）";
+  const pw1 = el("input"); pw1.type = "password"; pw1.placeholder = "新口令（至少 6 位）";
   const pw2 = el("input"); pw2.type = "password"; pw2.placeholder = "再输一次";
   const b2 = el("button", "primary fixed", "改口令");
   b2.onclick = async () => {
-    if (pw1.value.length < 8) return toast("口令至少 8 位", true);
+    if (pw1.value.length < 6) return toast("口令至少 6 位", true);
     if (pw1.value !== pw2.value) return toast("两次输入不一致", true);
     try {
       await api("/api/admin/password", { method: "POST", body: { password: pw1.value } });

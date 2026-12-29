@@ -21,12 +21,12 @@ const (
 )
 
 // ErrWeakPassword 口令强度不够。
-var ErrWeakPassword = errors.New("口令至少 8 位")
+var ErrWeakPassword = errors.New("口令至少 6 位")
 
 // HashPassword 生成自解释的口令哈希：$argon2id$v=19$m=65536,t=3,p=4$salt$hash。
 // 参数写进串里，以后调参也不影响老账号登录。
 func HashPassword(pw string) (string, error) {
-	if len([]rune(pw)) < 8 {
+	if len([]rune(pw)) < 6 {
 		return "", ErrWeakPassword
 	}
 	salt := make([]byte, argonSaltLen)
