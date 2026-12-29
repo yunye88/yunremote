@@ -20,7 +20,7 @@
 
 ### Windows
 
-下载 [`YunRemote-Setup-3.0.0.exe`](https://github.com/yunye88/yunremote/releases/download/v3.0.0/YunRemote-Setup-3.0.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-3.0.1.exe`](https://github.com/yunye88/yunremote/releases/download/v3.0.1/YunRemote-Setup-3.0.1.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个图标：**雲远程**。原来并排的几个入口已经收进一个程序里 ——
 
@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 
 ### 飞牛 NAS（fnOS）
 
-应用中心 → 手动安装 → 选 `yunremote-3.0.0.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
+应用中心 → 手动安装 → 选 `yunremote-3.0.1.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
 
 装完的效果：
 
@@ -52,7 +52,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 命令行安装（没有图形界面时）：
 
 ```bash
-sudo appcenter-cli install-fpk yunremote-3.0.0.fpk -v 3
+sudo appcenter-cli install-fpk yunremote-3.0.1.fpk -v 3
 sudo appcenter-cli start yunremote
 ```
 
@@ -232,13 +232,14 @@ python tools\build_android.py                      # 出 dist\YunRemote-<ver>-an
 飞牛应用包要装到机器上时，在 NAS 上打一次包（会补 checksum）：
 
 ```bash
-tar -xzf yunremote-3.0.0.fpk -C /tmp/ypkg
+tar -xzf yunremote-3.0.1.fpk -C /tmp/ypkg
 fnpack build -d /tmp/ypkg --nosign          # 出 /tmp/yunremote.fpk
 sudo appcenter-cli install-fpk /tmp/yunremote.fpk -v 3
 ```
 
 ## 版本变化
 
+- **3.0.1**：**三栏外壳**——顶栏（品牌 + 版本 + 设备搜索 + 深浅色切换 + 账号区 + 服务器/通道状态点）、左导轨、中列常驻设备簿（我的设备 / 共享给我 分段、在线绿点、点设备直接填识别码跳远控）、右侧设备详情（名称 + 状态 + 重命名/发起远控 + 识别码/访问密码/状态三项的属性卡 + 六宫格 + 无人值守四开关）。旧页面条与重复的识别码大卡删除，运营位继续不保留；core/config.go 与 hub/main.go 的版本常量从 2.0.0 对齐到 3.0.1（之前界面和 /api/ping 显示的还是 2.0.0）
 - **3.0.0**：**账号体系 + 向日葵式外壳 + 品牌重做**。① 新增独立账号服务 `account/`（Go + `modernc.org/sqlite` 纯 Go SQLite，无 cgo）：`users / devices / bind_codes / sessions / grants / audit_log` 六张表，argon2id（m=64MiB, t=3, p=4）存密码、令牌只存 SHA-256（30 天）、设备绑定码 6 位 5 分钟一次性、权限词 `view / control / file / space / shell`、登录失败 8 次/60s 限速、每小时清理过期会话；随飞牛应用包一起安装并随机启动（`start_account()` 健康检查 40×0.5s，起不来只记日志不卡安装），首次启动用 `-bootstrap-admin 用户名:密码` 或安装时写入的管理员口令建第一个账号。② 桌面端界面按向日葵的信息层级重排：左侧 84px 窄导轨（图标 + 小字，全部功能一级可见），概览页顶部加「这台设备能做什么」六宫格（桌面控制 / 桌面观看 / 远程文件 / 剪贴板同步 / 直连码 / 内网穿透），点方块直达对应页；主界面横幅、带宽升级弹窗、广告位开关、企业版引导、「绑定向日葵」那类运营位一律没有。③ 标志重做：主云一条三次贝塞尔闭合轮廓（不是圆拼的，16px 也不糊）+ 右上角 0.62 倍远处小云，靠大小与同一渐变拉纵深，不画连线；品牌色 Apple 系统色（`#54B8FF → #0A6BE8 → #0A56C4`），桌面图标 / 窗口图标 / 侧栏 / PWA / 安卓图标同一几何，由 `tools/make_icon.py` 一次生成。④ 说明：**编码换代（Media Foundation H.264 + 三档自适应）不在这一版**，3.0.0 的远控数据面仍是 QUIC 上的 JPEG 帧流（[`docs/07-远控.md`](docs/07-远控.md)），H.264 排到 3.1，因为要用 cgo 走 MF 且需要单独验证硬编兼容性
 - **2.0.0**：**手机端内置组网内核**——把 EasyTier 编译成 `libeasytier_android_jni.so` 打进 APK，手机只装一个 App 就能进出家门（以前要另装 EasyTier 客户端）。首页新增「外网通道」卡片：点「开启」→ 系统授权一次 VPN → App 起 `VpnService` 建 TUN，只加 `10.144.144.0/24` 与 `192.168.0.0/24` 两条路由（**不接管全局流量、不改 DNS**），把 fd 交给内核后由它维持长连接；网络名/密码/公共节点/本机虚拟 IP 全部内置并按设备指纹固定，不用手抄面板凭据；关闭即退出虚拟网。`EasyTierJNI` 门面按官方 11 个 native 方法对齐（`setTunFd / parseConfig / runNetworkInstance / retainNetworkInstance / deleteNetworkInstance / collectNetworkInfos / listInstances / callJsonRpc / getLastError`），配置用扁平 TOML（`instance_name` + 嵌套 `[network_identity]` + `[[peer]]`），`no_tun=false` 失败时自动退 `no_tun=true` 并把原因写进偏好；APK 增开 `FOREGROUND_SERVICE` / `SPECIAL_USE` 权限与 `BIND_VPN_SERVICE` 服务声明，打包脚本同步把 `lib/<abi>/*.so` 按 `ZIP_STORED` 塞进 APK
 - **1.0.0**：**外网直通**——NAS 端内嵌 EasyTier 组网内核，把家里 `192.168.0.0/24` 作为子网代理宣告，手机在 4G / 异网 / 公司网加入虚拟网就能直接访问家里内网，不再依赖公网 IP 与端口映射（家宽实测 `8088` 等端口被上游 `503` 拦截，老架构出门必不通）；`hub` 新增 `GET /api/mesh` 与每 30s 的放行自检（`net_ready / net_helper / net_checked`），组网凭据可 `toggle / rotate`；桌面端概览页新增「外网通道」卡片；应用包改用 `config/privilege` 声明 `run-as: root`，安装时自动给组网内核授 TUN 能力、写 sudoers、链放行脚本；修掉启停三处硬伤（子进程继承生命周期锁导致「停止」失效、组网内核残留导致 `11010` 端口冲突、按路径 `pkill` 匹配不到真实进程）
