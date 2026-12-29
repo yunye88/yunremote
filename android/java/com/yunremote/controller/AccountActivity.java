@@ -2,6 +2,7 @@ package com.yunremote.controller;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
@@ -200,8 +201,12 @@ public class AccountActivity extends Activity {
                 call("/api/logout", json(), Store.acctToken(AccountActivity.this), new Done() {
                     public void ok(JSONObject r) {
                         Store.clearAcct(AccountActivity.this);
-                        info("已退出登录");
-                        paint();
+                        Store.setGateSkipped(AccountActivity.this, false);
+                        // 退出登录就整栈回到登录首屏，别让旧的主页停在后面
+                        Intent i = new Intent(AccountActivity.this, LoginActivity.class);
+                        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                        startActivity(i);
+                        finish();
                     }
                 });
             }
