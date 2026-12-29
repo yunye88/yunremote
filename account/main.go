@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "3.1.2"
+const version = "3.2.0"
 
 func main() {
 	listen := flag.String("listen", ":8090", "监听地址，默认 :8090（局域网可达）")
@@ -28,7 +28,15 @@ func main() {
 	tlsKey := flag.String("tls-key", "", "HTTPS 私钥（PEM）")
 	dbPath := flag.String("db", "account.db", "账号库路径（SQLite 单文件）")
 	bootstrap := flag.String("bootstrap-admin", "", "首次启动时创建管理员：用户名:口令（库非空时忽略）")
+	mode := flag.String("mode", "", "节点角色：master=自己存账号库（默认）；member=只转给主节点，本地只留基础设置")
+	master := flag.String("master", "", "member 节点的主节点地址，如 https://nas00.cn:8443")
+	resetAdmin := flag.String("reset-admin", "", "强制重置某个账号的口令：用户名:新口令（忘记管理员口令时用）")
 	flag.Parse()
+
+	nodeMode := strings.ToLower(strings.TrimSpace(*mode))
+	if nodeMode != "" && nodeMode != "master" && nodeMode != "member" {
+		log.Fatalf("节点角色只能是 master 或 member：%q", *mode)
+	}
 
 	if !strings.Contains(*listen, ":") {
 		log.Fatalf("监听地址格式不对：%q", *listen)
@@ -45,12 +53,45 @@ func main() {
 	}
 	defer st.Close()
 
-	if err := seedAdmin(st, *bootstrap); err != nil {
-		log.Printf("引导管理员失败: %v", err)
+	// 先定节点角色：master 才在本机建管理员；member 的用户数据在主节点，本地不建账号。
+	if nodeMode == "" {
+		if v, _ := st.GetSetting("node_mode"); v == "member" || v == "master" {
+			nodeMode = v
+		} else {
+			nodeMode = "master"
+		}
+	}
+	_ = st.SetSetting("node_mode", nodeMode)
+
+	if nodeMode == "master" {
+		if err := seedAdmin(st, *bootstrap); err != nil {
+			log.Printf("引导管理员失败: %v", err)
+		}
+	}
+	if err := forceReset(st, *resetAdmin, nodeMode); err != nil {
+		log.Fatalf("重置口令失败: %v", err)
 	}
 	_ = st.PurgeExpired()
 
+	masterURL := strings.TrimRight(strings.TrimSpace(*master), "/")
+	if masterURL == "" {
+		masterURL, _ = st.GetSetting("master_url")
+		masterURL = strings.TrimRight(masterURL, "/")
+	}
+	if nodeMode == "member" && masterURL == "" {
+		log.Printf("成员节点还没配主节点地址：管理界面里填，或加 -master https://<域名>:8443")
+	}
+
 	srv := NewServer(st, version)
+	srv.mode = nodeMode
+	srv.masterURL = masterURL
+	srv.listen = *listen
+	srv.tlsAddr = *tlsListen
+	if nodeMode == "member" {
+		log.Printf("节点角色：member（账号数据不在本机，全部转给 %s）", masterURL)
+	} else {
+		log.Printf("节点角色：master（账号库在本机 %s）", *dbPath)
+	}
 	httpSrv := &http.Server{
 		Addr:              *listen,
 		Handler:           srv.Handler(),
@@ -100,6 +141,40 @@ func main() {
 		log.Printf("停止时出错: %v", err)
 	}
 	log.Print("账号服务已停止")
+}
+
+// forceReset 忘了管理员口令时的逃生门：直接在库里换哈希，不要求原口令。
+// member 节点本地没有账号表内容，什么都不做（账号在主节点上重置）。
+func forceReset(st *Store, spec, mode string) error {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return nil
+	}
+	i := strings.IndexByte(spec, ':')
+	if i <= 0 || i == len(spec)-1 {
+		return errors.New("格式应为 用户名:新口令")
+	}
+	name := strings.ToLower(strings.TrimSpace(spec[:i]))
+	pw := spec[i+1:]
+	u, _, err := st.UserByUsername(name)
+	if err != nil {
+		if mode == "member" {
+			log.Print("成员节点本地没有这个账号，口令请到主节点上重置")
+			return nil
+		}
+		return fmt.Errorf("找不到账号 %s：%w", name, err)
+	}
+	hash, err := HashPassword(pw)
+	if err != nil {
+		return err
+	}
+	if err := st.ResetUserPassword(u.ID, hash); err != nil {
+		return err
+	}
+	_ = st.RevokeAllSessionsOf(u.ID)
+	st.Audit(0, "cli_reset_password", name, "本机", "")
+	log.Printf("已重置账号 %s 的口令（该账号的登录会话全部失效）", name)
+	return nil
 }
 
 // startTLS 在同进程里再开一个 HTTPS 监听（同一个库、同一套接口），

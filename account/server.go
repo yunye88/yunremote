@@ -24,6 +24,14 @@ type Server struct {
 	st  *Store
 	ver string
 
+	// 节点信息：master 自己存账号库，member 只是把账号请求转给主节点，
+	// 本地只留"基础设置"（主节点地址、节点名之类）。
+	mode      string
+	masterURL string
+	listen    string
+	tlsAddr   string
+	started   time.Time
+
 	mu    sync.Mutex
 	fails map[string]*attempt // 登录失败计数，防在线爆破
 }
@@ -33,9 +41,10 @@ type attempt struct {
 	reset int64
 }
 
-// NewServer 组装服务。
+// NewServer 组装服务。mode 为空按 master 处理（老调用方式不变）。
 func NewServer(st *Store, version string) *Server {
-	return &Server{st: st, ver: version, fails: map[string]*attempt{}}
+	return &Server{st: st, ver: version, fails: map[string]*attempt{},
+		mode: "master", started: time.Now()}
 }
 
 // Handler 返回带路由与 CORS 的 http.Handler。
@@ -72,6 +81,16 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/audit", s.admin(s.listAudit))
 
+	// 3.2：节点管理台（管理界面 + 全量视图 + 备份/清理）
+	s.adminRoutes(mux)
+
+	// 管理界面本身：浏览器打开 http://<节点>:8090/ 就是控制台。
+	// 页面自己带登录框，接口仍然逐条验令牌，所以这里不做鉴权。
+	mux.HandleFunc("GET /", s.console)
+
+	if s.mode == "member" {
+		return withCORS(s.memberHandler(mux))
+	}
 	return withCORS(mux)
 }
 
@@ -140,6 +159,19 @@ func decode(r *http.Request, v any) error {
 	return dec.Decode(v)
 }
 
+// decodeLen 同 decode，但可以放宽体积上限（设置项是 map[string]string，
+// 用 DisallowUnknownFields 反而别扭，所以这里不限制字段名）。
+func decodeLen(r *http.Request, v any, max int64) error {
+	if r.Body == nil {
+		return io.EOF
+	}
+	if max <= 0 {
+		max = 64 << 10
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, max))
+	return dec.Decode(v)
+}
+
 func clientIP(r *http.Request) string {
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		if i := strings.IndexByte(xff, ','); i > 0 {
@@ -197,6 +229,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"version": s.ver,
+		"mode":    s.mode,
 		"users":   users,
 		"time":    time.Now().Unix(),
 	})

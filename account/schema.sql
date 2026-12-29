@@ -92,3 +92,10 @@ SELECT 2 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
 
 -- 老库（v1）升级到 v2：由 store.go 的 migrate() 做 ALTER，这里只保证新库直接是 v2
 UPDATE schema_version SET version = 2 WHERE version < 2;
+
+-- 节点设置：一个键一行。存节点角色（master/member）、主节点地址、是否允许自助注册等
+CREATE TABLE IF NOT EXISTS settings (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);

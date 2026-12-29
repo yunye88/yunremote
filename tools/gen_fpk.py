@@ -9,6 +9,23 @@ import io, os, shutil, subprocess, tarfile, sys, json
 
 ROOT = r"E:\个人存储\远程链接\yunremote"
 VER = io.open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
+
+# 两个版本，同一份代码：
+#   member（默认，公开版）：账号数据不在本机，装好填主节点地址就能用
+#   master（私有版，只在自家飞牛上装）：账号库、成员、授权、备份全在这台机器
+# 主节点版不发布到 GitHub，产物落在 dist-private/（已被 .gitignore 排除）。
+_args = sys.argv[1:]
+EDITION = "member"
+if "--edition" in _args:
+    EDITION = _args[_args.index("--edition") + 1]
+for _a in _args:
+    if _a.startswith("--edition="):
+        EDITION = _a.split("=", 1)[1]
+EDITION = "master" if EDITION.strip().lower() == "master" else "member"
+EDITION_NOTE = ("主节点版：账号库、成员、授权、会话、审计都在这一台上，管理台可管全部数据。"
+                if EDITION == "master" else
+                "节点版：本机不存用户数据，账号与设备全部走主节点，管理台只调本机基础参数。")
+
 SRC = os.path.join(ROOT, "fpk", "yunremote")
 BIN = os.path.join(SRC, "app", "bin")
 cmd_dir = os.path.join(SRC, "cmd")
@@ -29,7 +46,7 @@ def w(rel, text, mode=0o644):
 w("manifest", f"""appname         = yunremote
 version         = {VER}
 display_name    = 雲远程
-desc            = 雲远程是一套自托管的远程控制与内网穿透：装在本机后静默运行，负责让手机或异地电脑连回家里的机器，并把家里的服务映射出去。全部中文，作者 雲晔，开源 AGPL-3.0。访问令牌见应用数据目录里的 config.json 与 token.txt。
+desc            = 雲远程是一套自托管的远程控制与内网穿透：装在本机后静默运行，负责让手机或异地电脑连回家里的机器，并把家里的服务映射出去。全部中文，作者 雲晔，开源 AGPL-3.0。{EDITION_NOTE}访问令牌见应用数据目录里的 config.json 与 token.txt。
 platform        = x86
 os_min_version  = 1.1.3100
 source          = thirdparty
@@ -53,8 +70,7 @@ w("config/privilege", """{
 w("config/resource", "{}\n")
 
 # ---------------- cmd/main ----------------
-w("cmd/main", r"""#!/bin/bash
-# 雲远程 · 飞牛应用启停入口
+CMD_MAIN = r"""#!/bin/bash
 # 只做三件事：起「会合/中继」（hub）、「账号库」（account）和「穿透出口」（node），都可无界面静默跑。
 set -u
 
@@ -73,6 +89,8 @@ APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
 HUB_PORT="${YUNREMOTE_PORT:-8088}"
 # 账号服务：桌面端/手机端登录、绑设备、拿授权都走它。它挂了不影响已能连的远控。
 ACCOUNT_PORT="${YUNREMOTE_ACCOUNT_PORT:-8090}"
+# 节点角色：master=数据本机；member=只转给主节点（安装包生成时写死默认值）
+ACCOUNT_MODE="${YUNREMOTE_ACCOUNT_MODE:-__EDITION__}"
 ACCOUNT_PID="${VAR}/account.pid"
 ACCOUNT_DB="${VAR}/data/account.db"
 ADMIN_TXT="${VAR}/account-admin.txt"
@@ -170,7 +188,7 @@ start_account() {
     extra="-tls-listen :${tlsport} -tls-cert ${TLS_DIR}/server.crt -tls-key ${TLS_DIR}/server.key"
   fi
   env HOME="$VAR" "$APP_DIR/yunremote-account" \
-    -listen ":${ACCOUNT_PORT}" -db "$ACCOUNT_DB" -bootstrap-admin "$pw" $extra \
+    -listen ":${ACCOUNT_PORT}" -db "$ACCOUNT_DB" -bootstrap-admin "$pw" -mode "$ACCOUNT_MODE" $extra \
     >> "$LOG" 2>&1 9>&- &
   echo "$!" > "$ACCOUNT_PID"
   for i in $(seq 1 40); do
@@ -279,7 +297,8 @@ case "${1:-}" in
     exit 1
     ;;
 esac
-""", 0o755)
+"""
+w("cmd/main", CMD_MAIN.replace("__EDITION__", EDITION) + "\n", 0o755)
 
 # ---------------- 安装/升级/卸载回调 ----------------
 w("cmd/install_init", """#!/bin/bash
@@ -508,7 +527,8 @@ ico.resize((64, 64), Image.LANCZOS).save(os.path.join(SRC, "ICON.PNG"))
 print("icons ok")
 
 # ---------------- 本地自查用 tar.gz（与 fpk 同构） ----------------
-dist = os.path.join(ROOT, "dist")
+# 主节点版不进版本库、不发 GitHub，落在 dist-private/
+dist = os.path.join(ROOT, "dist-private" if EDITION == "master" else "dist")
 os.makedirs(dist, exist_ok=True)
 tar_path = os.path.join(dist, "yunremote-%s.fpk" % VER)
 with tarfile.open(tar_path, "w:gz") as tf:
@@ -522,4 +542,4 @@ with tarfile.open(tar_path, "w:gz") as tf:
             ti.uname = ti.gname = "root"
             with open(full, "rb") as f:
                 tf.addfile(ti, f)
-print("fpk(tar.gz):", tar_path, os.path.getsize(tar_path) // 1024, "KB")
+print("fpk(tar.gz):", tar_path, os.path.getsize(tar_path) // 1024, "KB", "edition=" + EDITION)

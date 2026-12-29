@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>雲远程 · 节点管理台</title>
+<style>
+  :root{
+    --bg:#0f1013; --bg2:#16181d; --card:#1b1e24; --line:#262a33;
+    --txt:#eef1f6; --dim:#98a0b1; --dim2:#6d7585;
+    --blue:#0a6be8; --blue2:#54b8ff; --green:#32d74b; --red:#ff453a; --orange:#ff9f0a;
+    --radius:14px;
+  }
+  html[data-theme="light"]{
+    --bg:#f4f5f7; --bg2:#ffffff; --card:#ffffff; --line:#e3e6ec;
+    --txt:#1b1f27; --dim:#5d6577; --dim2:#8b93a4;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  a{color:var(--blue2);text-decoration:none}
+  header{position:sticky;top:0;z-index:9;display:flex;align-items:center;gap:14px;
+    padding:12px 22px;background:color-mix(in srgb,var(--bg) 88%,transparent);
+    backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:.2px}
+  .brand svg{width:30px;height:30px}
+  .ver{color:var(--dim2);font-size:12px;font-weight:500}
+  .pill{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+  .pill.on{color:var(--green);border-color:color-mix(in srgb,var(--green) 40%,var(--line))}
+  .spacer{flex:1}
+  button{cursor:pointer;font:inherit;border-radius:10px;border:1px solid var(--line);
+    background:var(--bg2);color:var(--txt);padding:8px 14px;transition:.15s}
+  button:hover{border-color:var(--dim2)}
+  button.primary{background:linear-gradient(180deg,var(--blue2),var(--blue));border:none;color:#fff;font-weight:600}
+  button.ghost{background:transparent}
+  button.danger{color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,var(--line))}
+  button.sm{padding:5px 10px;font-size:13px;border-radius:8px}
+  input,select{font:inherit;background:var(--bg2);color:var(--txt);border:1px solid var(--line);
+    border-radius:10px;padding:9px 12px;width:100%}
+  input:focus,select:focus{outline:none;border-color:var(--blue2)}
+  label{display:block;font-size:12.5px;color:var(--dim);margin:0 0 5px}
+  main{max-width:1240px;margin:0 auto;padding:22px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}
+  .tabs button{border-radius:999px;padding:7px 16px;background:transparent;color:var(--dim);border:1px solid transparent}
+  .tabs button.on{background:var(--card);border-color:var(--line);color:var(--txt);font-weight:600}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:16px}
+  .card h3{margin:0 0 4px;font-size:15px;font-weight:650}
+  .card .hint{color:var(--dim2);font-size:12.5px;margin:0 0 14px}
+  .grid{display:grid;gap:12px}
+  .g4{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+  .kv{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .kv .k{font-size:12px;color:var(--dim2)}
+  .kv .v{font-size:17px;font-weight:650;margin-top:3px;word-break:break-all}
+  .kv .v.sm{font-size:13.5px;font-weight:500;color:var(--dim)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th{text-align:left;color:var(--dim2);font-weight:500;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:10px;border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent);vertical-align:middle}
+  tr:last-child td{border-bottom:none}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+  .row>*{flex:1;min-width:150px}
+  .row .fixed{flex:0 0 auto;min-width:0}
+  .badge{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--bg2);border:1px solid var(--line);color:var(--dim)}
+  .badge.g{color:var(--green);border-color:color-mix(in srgb,var(--green) 35%,var(--line))}
+  .badge.o{color:var(--orange);border-color:color-mix(in srgb,var(--orange) 35%,var(--line))}
+  .badge.r{color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,var(--line))}
+  .empty{color:var(--dim2);font-size:13px;padding:14px 2px}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--card);
+    border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13.5px;
+    box-shadow:0 10px 30px rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:.2s}
+  .toast.show{opacity:1}
+  .toast.err{border-color:color-mix(in srgb,var(--red) 45%,var(--line));color:var(--red)}
+  .login{max-width:420px;margin:9vh auto}
+  .hide{display:none!important}
+  code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <defs>
+        <linearGradient id="cg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#8fd4ff"/><stop offset=".55" stop-color="#3ba0ff"/><stop offset="1" stop-color="#0a5cc8"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#cg)" d="M14.6 35.5C9.2 35.5 5 31.4 5 26.3c0-4.7 3.6-8.5 8.1-8.9 1.1-5.2 6-9 11.5-9 5.2 0 9.7 3.3 11.2 8.1 4.2.3 7.4 3.6 7.4 7.7 0 4.4-3.7 8-8.2 8H14.6z"/>
+      <path fill="#fff" opacity=".82" d="M32.4 24.7c2.6 0 4.7 1.9 4.7 4.3 0 2.5-2.1 4.4-4.7 4.4h-4.1c-2.1 0-3.8-1.6-3.8-3.6 0-2 1.7-3.6 3.8-3.6h.3c.4-1 .9-1.5 1.6-1.5h2.2z"/>
+    </svg>
+    <div>雲远程 <span style="color:var(--dim2);font-weight:500">节点管理台</span></div>
+  </div>
+  <span class="pill" id="modePill">—</span>
+  <span class="ver" id="verPill"></span>
+  <div class="spacer"></div>
+  <button class="ghost sm" id="btnTheme">深色 / 浅色</button>
+  <span class="badge hide" id="whoami"></span>
+  <button class="sm hide" id="btnLogout">退出</button>
+</header>
+
+<main>
+  <!-- 登录 -->
+  <section id="loginView" class="hide">
+    <div class="card login">
+      <h3>登录节点管理台</h3>
+      <p class="hint">用账号服务里的管理员账号登录。口令只换令牌，本机不保存明文。</p>
+      <div style="margin-bottom:12px"><label>账号</label><input id="lgUser" autocomplete="username" placeholder="admin"></div>
+      <div style="margin-bottom:16px"><label>口令</label><input id="lgPass" type="password" autocomplete="current-password" placeholder="口令"></div>
+      <button class="primary" id="btnLogin" style="width:100%">登录</button>
+      <p class="hint" id="loginTip" style="margin-top:12px;margin-bottom:0">
+        第一次用：口令在飞牛应用的 <code>account-admin.txt</code> 里；忘了就在应用目录跑
+        <code>yunremote-account -reset-admin 用户名:新口令</code>。
+      </p>
+    </div>
+  </section>
+
+  <!-- 主体 -->
+  <section id="appView" class="hide">
+    <div class="tabs" id="tabs"></div>
+    <div id="panel"></div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c]));
+const fmtTime = (t) => t ? new Date(t * 1000).toLocaleString("zh-CN", { hour12:false }) : "—";
+const fmtSize = (n) => n > 1048576 ? (n/1048576).toFixed(1)+" MB" : n > 1024 ? (n/1024).toFixed(0)+" KB" : (n||0)+" B";
+const fmtDur = (s) => { s = s|0; const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60); return d ? `${d} 天 ${h} 小时` : h ? `${h} 小时 ${m} 分` : `${m} 分`; };
+
+const state = { token: localStorage.getItem("yr.token") || "", user: null, mode: "master", tab: "overview", devices: [], users: [], ver: "" };
+
+function toast(msg, err) {
+  const t = $("#toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.className = "toast", 2600);
+}
+
+async function api(path, opts = {}) {
+  const o = Object.assign({ headers: {} }, opts);
+  o.headers = Object.assign({ "Content-Type": "application/json" }, o.headers);
+  if (state.token) o.headers.Authorization = "Bearer " + state.token;
+  if (o.body && typeof o.body !== "string") o.body = JSON.stringify(o.body);
+  const r = await fetch(path, o);
+  if (r.status === 401 && state.token) { logout(true); throw new Error("登录已过期，请重新登录"); }
+  const ct = r.headers.get("content-type") || "";
+  const data = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error((data && data.error) || ("请求失败 " + r.status));
+  return data;
+}
+
+function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.setItem("yr.theme", t); }
+setTheme(localStorage.getItem("yr.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
+$("#btnTheme").onclick = () => setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+
+async function boot() {
+  try {
+    const h = await (await fetch("/api/health")).json();
+    state.mode = h.mode || "master"; state.ver = h.version || "";
+    $("#verPill").textContent = h.version ? "v" + h.version : "";
+    $("#modePill").textContent = state.mode === "member" ? "成员节点" : "主节点 · 数据在本机";
+    $("#modePill").className = "pill " + (state.mode === "member" ? "" : "on");
+  } catch (e) { toast("读不到节点信息：" + e.message, true); }
+
+  if (!state.token) return showLogin();
+  try { await refreshMe(); } catch (e) { return showLogin(); }
+  showApp();
+}
+
+async function refreshMe() {
+  const me = await api("/api/me");
+  state.user = me.user;
+  $("#whoami").textContent = me.user.username + " · " + (me.user.role === "admin" ? "管理员" : "成员");
+  $("#whoami").classList.remove("hide");
+  $("#btnLogout").classList.remove("hide");
+}
+
+function showLogin() {
+  $("#loginView").classList.remove("hide"); $("#appView").classList.add("hide");
+  $("#whoami").classList.add("hide"); $("#btnLogout").classList.add("hide");
+  setTimeout(() => $("#lgUser").focus(), 60);
+}
+function showApp() {
+  $("#loginView").classList.add("hide"); $("#appView").classList.remove("hide");
+  buildTabs(); render();
+}
+function logout(silent) {
+  if (!silent) api("/api/logout", { method: "POST" }).catch(() => {});
+  state.token = ""; state.user = null; localStorage.removeItem("yr.token");
+  showLogin();
+}
+
+$("#btnLogin").onclick = async () => {
+  const u = $("#lgUser").value.trim(), p = $("#lgPass").value;
+  if (!u || !p) return toast("账号和口令都要填", true);
+  try {
+    const r = await api("/api/login", { method: "POST", body: { username: u, password: p } });
+    state.token = r.token; localStorage.setItem("yr.token", r.token);
+    state.user = r.user; $("#lgPass").value = "";
+    await refreshMe(); showApp();
+    toast("已登录：" + r.user.username);
+  } catch (e) { toast(e.message, true); }
+};
+$("#lgPass").addEventListener("keydown", e => { if (e.key === "Enter") $("#btnLogin").click(); });
+$("#btnLogout").onclick = () => logout(false);
+
+const TABS = [
+  ["overview", "概览"], ["users", "成员"], ["devices", "设备"], ["grants", "授权"],
+  ["sessions", "会话"], ["audit", "审计"], ["data", "数据"], ["settings", "设置"]
+];
+function buildTabs() {
+  const box = $("#tabs"); box.innerHTML = "";
+  const list = state.mode === "member" ? [["overview","概览"],["settings","设置"]] : TABS;
+  list.forEach(([k, label]) => {
+    const b = el("button", state.tab === k ? "on" : "", label);
+    b.onclick = () => { state.tab = k; buildTabs(); render(); };
+    box.appendChild(b);
+  });
+}
+
+function card(title, hint) {
+  const c = el("div", "card");
+  const h = el("h3", "", title); c.appendChild(h);
+  if (hint) c.appendChild(el("p", "hint", hint));
+  return c;
+}
+function table(headers, rows) {
+  const t = el("table");
+  const tr = el("tr"); headers.forEach(h => tr.appendChild(el("th", "", h))); t.appendChild(tr);
+  rows.forEach(cells => {
+    const r = el("tr");
+    cells.forEach(c => { const td = el("td"); if (c instanceof Node) td.appendChild(c); else td.innerHTML = c == null ? "" : c; r.appendChild(td); });
+    t.appendChild(r);
+  });
+  return t;
+}
+function kvBox(k, v, small) {
+  const b = el("div", "kv");
+  b.appendChild(el("div", "k", k));
+  b.appendChild(el("div", "v" + (small ? " sm" : ""), v == null ? "—" : String(v)));
+  return b;
+}
+
+async function render() {
+  const p = $("#panel"); p.innerHTML = "";
+  try {
+    if (state.mode === "member") return await renderMember(p);
+    const map = { overview: renderOverview, users: renderUsers, devices: renderDevices, grants: renderGrants,
+                  sessions: renderSessions, audit: renderAudit, data: renderData, settings: renderSettings };
+    await map[state.tab](p);
+  } catch (e) { p.appendChild(el("div", "empty", "出错了：" + e.message)); }
+}
+
+/* ---------- 概览 ---------- */
+async function renderOverview(p) {
+  const o = await api("/api/admin/overview");
+  const g = el("div", "grid g4");
+  g.appendChild(kvBox("节点角色", o.mode === "member" ? "成员节点" : "主节点"));
+  g.appendChild(kvBox("版本", o.version));
+  g.appendChild(kvBox("运行时长", fmtDur(o.uptime)));
+  g.appendChild(kvBox("账号", (o.stats && o.stats.users) || 0));
+  g.appendChild(kvBox("设备", (o.stats && o.stats.devices) || 0));
+  g.appendChild(kvBox("授权", (o.stats && o.stats.grants) || 0));
+  g.appendChild(kvBox("有效会话", (o.stats && o.stats.sessions) || 0));
+  g.appendChild(kvBox("审计记录", o.audit || 0));
+  const c1 = card("这台节点", "主节点自己存全部账号数据；成员节点只转发，不落用户数据。");
+  c1.appendChild(g); p.appendChild(c1);
+
+  const c2 = card("运行参数");
+  const g2 = el("div", "grid g4");
+  g2.appendChild(kvBox("局域网监听", o.listen || "—", true));
+  g2.appendChild(kvBox("HTTPS 监听", o.tls ? o.tls + "（外网走这个）" : "未开", true));
+  g2.appendChild(kvBox("账号库", o.db_path || "—", true));
+  g2.appendChild(kvBox("库大小", fmtSize(o.db_size), true));
+  c2.appendChild(g2); p.appendChild(c2);
+}
+
+/* ---------- 成员 ---------- */
+async function renderUsers(p) {
+  const { users } = await api("/api/users");
+  state.users = users;
+  const c = card("成员", "账号库只有这一份，在你这台飞牛上。别人装了应用也只是连过来，数据不会落到他们机器上。");
+
+  const form = el("div", "row");
+  const i1 = el("input"); i1.placeholder = "新账号（3~32 位字母数字下划线点短横）";
+  const i2 = el("input"); i2.type = "password"; i2.placeholder = "初始口令";
+  const s1 = el("select"); ["user", "admin"].forEach(v => { const o = el("option"); o.value = v; o.textContent = v === "admin" ? "管理员" : "普通成员"; s1.appendChild(o); });
+  const b = el("button", "primary fixed", "建账号");
+  b.onclick = async () => {
+    try {
+      await api("/api/users", { method: "POST", body: { username: i1.value.trim(), password: i2.value, role: s1.value } });
+      toast("已创建 " + i1.value.trim()); render();
+    } catch (e) { toast(e.message, true); }
+  };
+  [i1, i2, s1, b].forEach(n => { n.style.flex = n === b ? "0 0 auto" : "1"; form.appendChild(n); });
+
+  const cForm = card("加一个成员", "建好把口令告他，让他第一次登录后自己改。");
+  cForm.appendChild(form); p.appendChild(cForm);
+
+  const rows = users.map(u => {
+    const act = el("div"); act.style.display = "flex"; act.style.gap = "6px"; act.style.flexWrap = "wrap";
+    const roleBtn = el("button", "sm ghost", u.role === "admin" ? "降为成员" : "提为管理员");
+    roleBtn.onclick = async () => {
+      try { await api("/api/users/" + u.id, { method: "PATCH", body: { role: u.role === "admin" ? "user" : "admin" } }); toast("已改角色"); render(); }
+      catch (e) { toast(e.message, true); }
+    };
+    const statBtn = el("button", "sm ghost", u.status === "active" ? "停用" : "启用");
+    statBtn.onclick = async () => {
+      try { await api("/api/users/" + u.id, { method: "PATCH", body: { status: u.status === "active" ? "disabled" : "active" } }); toast("已改状态"); render(); }
+      catch (e) { toast(e.message, true); }
+    };
+    const pwBtn = el("button", "sm", "重置口令");
+    pwBtn.onclick = async () => {
+      const np = prompt("给 " + u.username + " 设新口令（至少 8 位）：");
+      if (!np) return;
+      try { await api("/api/users/" + u.id, { method: "PATCH", body: { password: np } }); toast("口令已重置，该账号其它会话请到「会话」里踢掉"); }
+      catch (e) { toast(e.message, true); }
+    };
+    act.append(roleBtn, statBtn, pwBtn);
+    const role = u.role === "admin" ? '<span class="badge g">管理员</span>' : '<span class="badge">成员</span>';
+    const st = u.status === "active" ? '<span class="badge g">在用</span>' : '<span class="badge r">已停用</span>';
+    return [esc(u.username), role, st, fmtTime(u.created_at), act];
+  });
+  const t = rows.length ? table(["账号", "角色", "状态", "创建时间", "操作"], rows) : el("div", "empty", "还没有成员");
+  const cList = card("全部账号（" + users.length + "）");
+  cList.appendChild(t); p.appendChild(cList);
+}
+
+/* ---------- 设备 ---------- */
+async function renderDevices(p) {
+  const { devices } = await api("/api/admin/devices");
+  state.devices = devices;
+  const rows = devices.map(d => {
+    const del = el("button", "sm danger", "解绑");
+    del.onclick = async () => {
+      if (!confirm("把这台设备从账号库里删掉？设备本身还能用，但要重新绑定才能出现在设备簿里。")) return;
+      try { await api("/api/admin/devices/" + d.id, { method: "DELETE" }); toast("已解绑"); render(); }
+      catch (e) { toast(e.message, true); }
+    };
+    const grant = el("button", "sm", "授权");
+    grant.onclick = () => { state.tab = "grants"; buildTabs(); render(); };
+    const act = el("div", "row"); act.style.gap = "6px"; act.append(grant, del);
+    return [esc(d.name || "未命名设备"), '<code>' + esc(d.device_code) + '</code>', esc(d.platform || "—"),
+            esc(d.owner_name || "—"), d.last_seen ? fmtTime(d.last_seen) : "从未", esc(d.last_ip || "—"), act];
+  });
+  const t = rows.length ? table(["名称", "识别码", "平台", "归属", "最后在线", "来源 IP", "操作"], rows) : el("div", "empty", "账号库里还没有设备");
+  const c = card("全部设备（" + devices.length + "）", "设备簿由这台节点统一管，别人的机器上只是客户端，数据不落地。");
+  c.appendChild(t); p.appendChild(c);
+}
+
+/* ---------- 授权 ---------- */
+async function renderGrants(p) {
+  const { devices } = await api("/api/admin/devices");
+  const c = card("按设备看授权", "决定哪个账号能看画面、能操作键鼠、能传文件。");
+  const sel = el("select");
+  const opt0 = el("option"); opt0.value = ""; opt0.textContent = "选一台设备…"; sel.appendChild(opt0);
+  devices.forEach(d => { const o = el("option"); o.value = d.id; o.textContent = d.name + " · " + d.device_code; sel.appendChild(o); });
+  const box = el("div"); box.style.marginTop = "12px";
+
+  sel.onchange = async () => {
+    box.innerHTML = "";
+    if (!sel.value) return;
+    const { grants } = await api("/api/admin/grants?device=" + sel.value);
+    const form = el("div", "row");
+    const un = el("input"); un.placeholder = "给哪个账号";
+    const pm = el("select"); [["view","只看画面"],["view control","看 + 操作"],["view control file","看 + 操作 + 文件"],["view control file shell","全部权限"]].forEach(([v, label]) => { const o = el("option"); o.value = v; o.textContent = label; pm.appendChild(o); });
+    const dy = el("input"); dy.type = "number"; dy.min = "0"; dy.value = "0"; dy.placeholder = "有效天数（0=永久）";
+    const ab = el("button", "primary", "加 / 更新");
+    ab.onclick = async () => {
+      try {
+        await api("/api/devices/" + sel.value + "/grants", { method: "POST", body: { username: un.value.trim(), perms: pm.value, days: Number(dy.value || 0) } });
+        toast("已保存授权"); sel.onchange();
+      } catch (e) { toast(e.message, true); }
+    };
+    [un, pm, dy, ab].forEach(n => form.appendChild(n));
+    box.appendChild(form);
+
+    const rows = grants.map(g => {
+      const del = el("button", "sm danger", "撤销");
+      del.onclick = async () => {
+        try { await api("/api/admin/grants/" + g.id, { method: "DELETE" }); toast("已撤销"); sel.onchange(); }
+        catch (e) { toast(e.message, true); }
+      };
+      return [esc(g.username), esc(g.perms), g.expires_at ? fmtTime(g.expires_at) : "永久", del];
+    });
+    box.appendChild(rows.length ? table(["账号", "权限", "到期", "操作"], rows) : el("div", "empty", "这台设备还没授权给谁"));
+  };
+  c.appendChild(sel); c.appendChild(box); p.appendChild(c);
+}
+
+/* ---------- 会话 ---------- */
+async function renderSessions(p) {
+  const { sessions, now } = await api("/api/admin/sessions?limit=200");
+  const rows = sessions.map(s => {
+    const dead = s.revoked_at || s.expires_at < now;
+    const st = s.revoked_at ? '<span class="badge r">已踢</span>' : s.expires_at < now ? '<span class="badge o">已过期</span>' : '<span class="badge g">在线</span>';
+    const act = el("div");
+    if (!dead) {
+      const k = el("button", "sm danger", "踢下线");
+      k.onclick = async () => {
+        try { await api("/api/admin/sessions/" + s.id, { method: "DELETE" }); toast("已踢下线"); render(); }
+        catch (e) { toast(e.message, true); }
+      };
+      act.appendChild(k);
+    }
+    return [esc(s.username || "—"), esc(s.client || "—"), fmtTime(s.created_at), fmtTime(s.expires_at), st, act];
+  });
+  const t = rows.length ? table(["账号", "客户端", "登录时间", "到期", "状态", "操作"], rows) : el("div", "empty", "还没有登录会话");
+  const c = card("登录会话", "令牌只存 SHA-256；这里能踢掉任何一条，包括别人丢了的手机。");
+  c.appendChild(t); p.appendChild(c);
+}
+
+/* ---------- 审计 ---------- */
+async function renderAudit(p) {
+  const { audit } = await api("/api/audit?limit=200");
+  const rows = audit.map(a => [fmtTime(a.at), esc(a.action), esc(a.target || "—"), esc(a.ip || "—"), esc(a.detail || "")]);
+  const t = rows.length ? table(["时间", "动作", "对象", "来源", "细节"], rows) : el("div", "empty", "暂无记录");
+  const c = card("审计（最近 200 条）", "登录、绑定、授权、改设置、备份都会记一条。");
+  c.appendChild(t); p.appendChild(c);
+}
+
+/* ---------- 数据 ---------- */
+async function renderData(p) {
+  const o = await api("/api/admin/overview");
+  const c1 = card("账号库", "SQLite 单文件，备份就是一致性快照（VACUUM INTO），不影响在线读写。");
+  const g = el("div", "grid g4");
+  g.appendChild(kvBox("文件", o.db_path, true));
+  g.appendChild(kvBox("大小", fmtSize(o.db_size)));
+  g.appendChild(kvBox("成员", (o.stats && o.stats.users) || 0));
+  g.appendChild(kvBox("审计", o.audit || 0));
+  c1.appendChild(g);
+
+  const bar = el("div", "row"); bar.style.marginTop = "14px";
+  const mk = el("button", "primary fixed", "立刻备份");
+  const pg = el("button", "fixed", "清理过期数据");
+  mk.onclick = async () => {
+    try { const r = await api("/api/admin/backups", { method: "POST" }); toast("已备份 " + r.name + "（" + fmtSize(r.size) + "）"); render(); }
+    catch (e) { toast(e.message, true); }
+  };
+  pg.onclick = async () => {
+    try { const r = await api("/api/admin/purge", { method: "POST" }); toast("已清理，裁剪审计 " + (r.audit_trimmed || 0) + " 条"); render(); }
+    catch (e) { toast(e.message, true); }
+  };
+  bar.append(mk, pg); c1.appendChild(bar);
+  p.appendChild(c1);
+
+  const { backups } = await api("/api/admin/backups");
+  const rows = backups.map(b => {
+    const dl = el("a", "sm", "下载");
+    dl.href = "/api/admin/backups/" + encodeURIComponent(b.name);
+    dl.style.cssText = "padding:5px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;display:inline-block";
+    return [esc(b.name), fmtSize(b.size), fmtTime(b.mtime), dl];
+  });
+  const c2 = card("备份（" + backups.length + "）", "备份放在账号库同级的 backups/ 目录，重装应用也不丢。");
+  c2.appendChild(rows.length ? table(["文件", "大小", "时间", "下载"], rows) : el("div", "empty", "还没有备份"));
+  p.appendChild(c2);
+}
+
+/* ---------- 设置 ---------- */
+async function renderSettings(p) {
+  const { settings } = await api("/api/admin/settings");
+  const c1 = card("节点设置", "只影响这台节点本身。");
+  const row = el("div", "row");
+  const nameI = el("input"); nameI.value = settings.node_name || ""; nameI.placeholder = "节点名，如 家里的飞牛";
+  const keepI = el("input"); keepI.type = "number"; keepI.min = "100"; keepI.value = settings.audit_keep || "5000";
+  const save = el("button", "primary fixed", "保存");
+  save.onclick = async () => {
+    try {
+      await api("/api/admin/settings", { method: "POST", body: { node_name: nameI.value.trim(), audit_keep: keepI.value.trim() } });
+      toast("已保存");
+    } catch (e) { toast(e.message, true); }
+  };
+  const cellName = el("div"); cellName.appendChild(el("label", "", "节点名")); cellName.appendChild(nameI);
+  const cellKeep = el("div"); cellKeep.appendChild(el("label", "", "审计保留条数")); cellKeep.appendChild(keepI);
+  [cellName, cellKeep, save].forEach(n => row.appendChild(n));
+  c1.appendChild(row);
+  c1.appendChild(el("p", "hint", "「清理过期数据」时只保留最近这么多条审计，最少 100。"));
+  p.appendChild(c1);
+
+  const c2 = card("管理员口令", "改完当前会话保留，其它设备的登录全部作废。");
+  const pw1 = el("input"); pw1.type = "password"; pw1.placeholder = "新口令（至少 8 位）";
+  const pw2 = el("input"); pw2.type = "password"; pw2.placeholder = "再输一次";
+  const b2 = el("button", "primary fixed", "改口令");
+  b2.onclick = async () => {
+    if (pw1.value.length < 8) return toast("口令至少 8 位", true);
+    if (pw1.value !== pw2.value) return toast("两次输入不一致", true);
+    try {
+      await api("/api/admin/password", { method: "POST", body: { password: pw1.value } });
+      pw1.value = pw2.value = ""; toast("口令已更新");
+    } catch (e) { toast(e.message, true); }
+  };
+  const r2 = el("div", "row"); [pw1, pw2, b2].forEach(n => r2.appendChild(n));
+  c2.appendChild(r2); p.appendChild(c2);
+
+  const c3 = card("忘记口令怎么办", "命令行兜底，不需要登录：");
+  const pre = el("div"); pre.innerHTML = '<code>yunremote-account -db /vol3/@appdata/yunremote/data/account.db -reset-admin admin:新口令</code>';
+  c3.appendChild(pre); p.appendChild(c3);
+}
+
+/* ---------- 成员节点视图 ---------- */
+async function renderMember(p) {
+  const o = await api("/api/member/overview");
+  const c1 = card("这是一台成员节点", "用户数据不在本机：账号、设备、授权、会话都存在主节点的飞牛上。这里只调本机基础参数。");
+  const g = el("div", "grid g4");
+  g.appendChild(kvBox("角色", "成员节点"));
+  g.appendChild(kvBox("版本", o.version));
+  g.appendChild(kvBox("运行时长", fmtDur(o.uptime)));
+  g.appendChild(kvBox("主节点", o.master || "未配置", true));
+  c1.appendChild(g); p.appendChild(c1);
+
+  const c2 = card("连接主节点");
+  const mi = el("input"); mi.value = o.settings.master_url || o.master || ""; mi.placeholder = "https://nas00.cn:8443";
+  const ni = el("input"); ni.value = o.settings.node_name || ""; ni.placeholder = "这台节点的名字";
+  const b = el("button", "primary", "保存");
+  b.onclick = async () => {
+    try { await api("/api/member/settings", { method: "POST", body: { master_url: mi.value.trim(), node_name: ni.value.trim() } }); toast("已保存，立即生效"); }
+    catch (e) { toast(e.message, true); }
+  };
+  const r1 = el("div"); r1.appendChild(el("label", "", "主节点地址")); r1.appendChild(mi);
+  const r2 = el("div"); r2.appendChild(el("label", "", "节点名")); r2.appendChild(ni);
+  const r3 = el("div", "row"); r3.style.marginTop = "8px"; r3.appendChild(b);
+  c2.append(r1, r2, r3); p.appendChild(c2);
+}
+
+boot();
+</script>
+</body>
+</html>

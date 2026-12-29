@@ -1,5 +1,4 @@
 #!/bin/bash
-# 雲远程 · 飞牛应用启停入口
 # 只做三件事：起「会合/中继」（hub）、「账号库」（account）和「穿透出口」（node），都可无界面静默跑。
 set -u
 
@@ -18,6 +17,8 @@ APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
 HUB_PORT="${YUNREMOTE_PORT:-8088}"
 # 账号服务：桌面端/手机端登录、绑设备、拿授权都走它。它挂了不影响已能连的远控。
 ACCOUNT_PORT="${YUNREMOTE_ACCOUNT_PORT:-8090}"
+# 节点角色：master=数据本机；member=只转给主节点（安装包生成时写死默认值）
+ACCOUNT_MODE="${YUNREMOTE_ACCOUNT_MODE:-member}"
 ACCOUNT_PID="${VAR}/account.pid"
 ACCOUNT_DB="${VAR}/data/account.db"
 ADMIN_TXT="${VAR}/account-admin.txt"
@@ -115,7 +116,7 @@ start_account() {
     extra="-tls-listen :${tlsport} -tls-cert ${TLS_DIR}/server.crt -tls-key ${TLS_DIR}/server.key"
   fi
   env HOME="$VAR" "$APP_DIR/yunremote-account" \
-    -listen ":${ACCOUNT_PORT}" -db "$ACCOUNT_DB" -bootstrap-admin "$pw" $extra \
+    -listen ":${ACCOUNT_PORT}" -db "$ACCOUNT_DB" -bootstrap-admin "$pw" -mode "$ACCOUNT_MODE" $extra \
     >> "$LOG" 2>&1 9>&- &
   echo "$!" > "$ACCOUNT_PID"
   for i in $(seq 1 40); do
@@ -224,3 +225,4 @@ case "${1:-}" in
     exit 1
     ;;
 esac
+

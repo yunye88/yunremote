@@ -93,3 +93,6 @@ android/keystore/
 # 构建方法见 docs/12-外网组网.md 「手机端内置组网」：cargo ndk -t arm64-v8a build --release -p easytier-android-jni
 # 产物复制到 android/lib/arm64-v8a/libeasytier_android_jni.so，再跑 python tools/build_android.py
 android/lib/
+
+# 主节点版飞牛包：只在自家 NAS 上装，不发布
+/dist-private/

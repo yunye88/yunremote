@@ -45,6 +45,8 @@ type Device struct {
 	Pubkey     string `json:"pubkey,omitempty"`
 	OwnerID    int64  `json:"owner_id"`
 	LastSeen   int64  `json:"last_seen"`
+	LastIP     string `json:"last_ip,omitempty"`
+	CreatedAt  int64  `json:"created_at,omitempty"`
 	Perms      string `json:"perms,omitempty"`
 }
 
@@ -71,7 +73,8 @@ type AuditEntry struct {
 
 // Store 账号库。SQLite 单文件，WAL 模式，备份就是拷文件。
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	path string
 }
 
 // OpenStore 打开（必要时新建）账号库并建表。
@@ -87,7 +90,7 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("建库失败: %w", err)
 	}
-	st := &Store{db: db}
+	st := &Store{db: db, path: path}
 	if err := st.migrate(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("升级库结构失败: %w", err)
@@ -376,7 +379,14 @@ func (s *Store) TouchDevice(code string) error {
 
 // DeleteDevice 删除设备，仅限所有者。
 func (s *Store) DeleteDevice(id, ownerID int64) error {
-	res, err := s.db.Exec(`DELETE FROM devices WHERE id = ? AND owner_id = ?`, id, ownerID)
+	var res sql.Result
+	var err error
+	if ownerID > 0 {
+		res, err = s.db.Exec(`DELETE FROM devices WHERE id = ? AND owner_id = ?`, id, ownerID)
+	} else {
+		// ownerID=0：管理员删任意设备（管理台用）
+		res, err = s.db.Exec(`DELETE FROM devices WHERE id = ?`, id)
+	}
 	if err != nil {
 		return err
 	}

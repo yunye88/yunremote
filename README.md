@@ -22,7 +22,7 @@
 
 ### Windows
 
-下载 [`YunRemote-Setup-3.1.2.exe`](https://github.com/yunye88/yunremote/releases/download/v3.1.2/YunRemote-Setup-3.1.2.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-3.2.0.exe`](https://github.com/yunye88/yunremote/releases/download/v3.2.0/YunRemote-Setup-3.2.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个图标：**雲远程**。原来并排的几个入口已经收进一个程序里 ——
 
@@ -40,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 
 ### 飞牛 NAS（fnOS）
 
-应用中心 → 手动安装 → 选 `yunremote-3.1.2.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
+应用中心 → 手动安装 → 选 `yunremote-3.2.0.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
 
 装完的效果：
 
@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 命令行安装（没有图形界面时）：
 
 ```bash
-sudo appcenter-cli install-fpk yunremote-3.1.2.fpk -v 3
+sudo appcenter-cli install-fpk yunremote-3.2.0.fpk -v 3
 sudo appcenter-cli start yunremote
 ```
 
@@ -183,6 +183,7 @@ sudo bash tools/fnos-account-proxy.sh yun.example.com 8090
 | 设备簿 M5 / 体检 M6 / 更新 M7 | 识别码即设备 ID；六项体检定位卡点；版本检查读 GitHub Release |
 | 账号 M15 | 独立进程 `account/`（Go + 纯 Go SQLite）：注册登录、设备绑定码、按人按设备授权（view / control / file / shell，可设到期天数）、会话列表与踢下线、改口令、审计与统计，见 `docs/13-账号服务.md` |
 | 登录 / 授权 | 桌面端「账号」页登录注册，令牌仅存本机；设备列走账号设备簿；连接前判 `view` / `control`，无权限直接拦，见 `docs/13-账号服务.md` |
+| 节点管理台 | 浏览器打开 `http://<节点>:8090/`（外网 `https://nas00.cn:8443/`）就是管理界面：成员、设备、授权、会话、审计、备份、口令；同一份代码可装成主节点（数据本机）或成员节点（只转发），见 `docs/14-节点管理台.md` |
 | 自适应画质 | 每帧测耗时，四档阶梯自动升降（宽度 / 质量 / 帧率同调），见 `docs/07-远控.md` |
 | 界面 M8 | Apple HIG + Liquid Glass：分层灰阶、毛玻璃、圆角卡片、矢量线性图标，深/浅色跟随系统；手机宽度自动变底部标签栏 |
 | 桌面壳 | `yunremote-desktop.exe`（被控 + 主控 + 远控 + 内网，有界面），`--background` 后台常驻，关窗进程不停 |
@@ -251,13 +252,14 @@ python tools\build_android.py                      # 出 dist\YunRemote-<ver>-an
 飞牛应用包要装到机器上时，在 NAS 上打一次包（会补 checksum）：
 
 ```bash
-tar -xzf yunremote-3.1.2.fpk -C /tmp/ypkg
+tar -xzf yunremote-3.2.0.fpk -C /tmp/ypkg
 fnpack build -d /tmp/ypkg --nosign          # 出 /tmp/yunremote.fpk
 sudo appcenter-cli install-fpk /tmp/yunremote.fpk -v 3
 ```
 
 ## 版本变化
 
+- **3.2.0**：**节点管理台 + 主/成员两种节点**。① 账号服务自带网页管理台（`GET /` 就是页面，内嵌 CSS/JS，深浅色跟随系统），八个页签：概览（角色/版本/运行时长/成员设备授权会话审计计数/监听端口/账号库路径与大小）、成员（建号、提降权、停用启用、重置口令）、设备（全量设备簿 + 解绑）、授权（选设备给账号、四档权限、有效期、撤销）、会话（全量登录、单条踢下线）、审计（最近 200 条）、数据（`VACUUM INTO` 一致性备份、备份列表与下载、清理过期数据）、设置（节点名、审计保留条数、管理员改口令 + 命令行兜底说明）。② 同一份代码两种角色：`-mode master` 自己存账号库（成员/设备/授权/会话/审计都在这台机器）；`-mode member` 本机不落用户数据，`/api/*` 全部反向代理给主节点，只在本地 `settings` 表留主节点地址与节点名，管理台只画概览与设置两页，判定依据是本地应答的 `GET /api/health`（`{"mode":"member"}`）。③ 新增库表 `settings`(k,v,updated_at) 与接口 `/api/admin/{overview,devices,sessions,grants,settings,password,purge,backups}`、`/api/member/{overview,settings}`；`-reset-admin 用户名:新口令` 作忘记口令的逃生门（只换哈希并吊销该账号会话）。④ 安装包按版本分两份：`python tools/gen_fpk.py`（节点版，随 GitHub 发布）与 `--edition master`（主节点版，产物落 `dist-private/`，已 gitignore，**不发布**），包名同为 `yunremote`，同机只能装一个；包内 `cmd/main` 用 `YUNREMOTE_ACCOUNT_MODE` / `YUNREMOTE_TLS_PORT` / `YUNREMOTE_TLS_DOMAIN` 可覆盖。⑤ 修掉 `VACUUM INTO ?` 在 Linux 上崩溃的问题（SQLite 不允许占位符，改成转义后的字符串路径）。⑥ 实测：本机双进程互测（master 8094 + member 8095）——成员的 /api/health 回 member、登录与 `/api/users` 经代理拿到主节点数据、未带令牌访问 `/api/member/overview` 401；飞牛上装主节点版后 `http://192.168.0.21:8090/` 与 `https://nas00.cn:8443/` 都能打开管理台，概览显示 3.2.0 / master / 库 88 KB / 设备 1 台，立刻备份产出 `account-20261229-*.db` 并可下载
 - **3.1.2**：**外网那一路改成账号服务自己开 HTTPS 端口**。飞牛自带 nginx 把 `conf.d/*.conf` 包含在默认 server 块内部（只能放 `location`），且它管的配置文件会被面板自愈改写，所以放弃往飞牛 nginx 塞 vhost。账号服务新增 `-tls-listen / -tls-cert / -tls-key`：同进程、同库再监听一条 TLS 端口（默认 `8443`），接口与局域网那条完全一致；飞牛应用启动脚本自动从 `/usr/trim/var/trim_connect/ssls/<域名>/` 取面板已签发的证书（默认 `nas00.cn`，`YUNREMOTE_TLS_DOMAIN` / `YUNREMOTE_TLS_PORT` 可改）拷到 `@appdata/yunremote/data/tls/` 并 600 收好私钥，找不到证书就只开局域网那条、不阻塞启动。证书是 90 天 Let's Encrypt，面板续期后应用重启即换新。实测：`curl -k https://127.0.0.1:8443/api/health` 与 `curl --resolve nas00.cn:8443:192.168.0.21 https://nas00.cn:8443/api/health` 均返回 `{"ok":true,...,"version":"3.1.2"}`，`openssl s_client -servername nas00.cn` 证书 CN/SAN 均为 `nas00.cn`；外网只需在路由器做一条 `WAN 8443 → 192.168.0.21:8443` 映射，443 继续留给路由器面板
 - **3.1.1**：**内网优先、外网兜底**。桌面端账号服务支持两个地址：`account_url`（内网 `http://192.168.0.21:8090`）+ `account_url_wan`（反代出来的子域名，如 `https://yun.nas00.cn:8443`）。每次请求前在 30 秒缓存内先探内网 `/api/health`（2 秒超时），通就走内网，不通自动切外网，两条都不通时回到内网地址并把真实原因透出来。「账号」页拆成「内网地址 / 外网地址（子域名）」两个输入框，并在下方一行写明「当前走：内网 / 外网 + 具体地址」
 - **3.1.0**：**账号闭环 + 自适应画质**。① 账号服务库结构升 v2（users 加 `password_changed_at`、devices 加 `last_ip`、grants 加 `expires_at`、sessions 加 `client`），老 v1 库启动时逐列 `ALTER` 原地升级，不用删库；新增 `/api/password`（自己改口令并吊销其它会话）、`/api/sessions` + `/api/sessions/{id}`（会话列表与单独踢下线）、`/api/devices/{id}/authz`（按人按设备判权）、`/api/devices/heartbeat`（心跳 + 记来源 IP）、`/api/stats`（人数 / 在线设备 / 授权 / 会话 / 审计），授权接口支持 `days`（0 = 永久，上限 3650 天）并返回 `expires_at`。② 桌面端新增「账号」页五张卡：登录账号（服务地址 / 账号 / 口令，可建第一个管理员、可只保存地址）、我的账号（账号 / 角色 / 令牌到期 + 退出 / 绑本机 / 改口令）、设备授权（选设备 → 给账号 → 四档权限 → 有效天数 → 加 / 更新 / 读名单）、登录会话（哪台客户端、什么时候登、还剩多久、单独踢下线）、成员（管理员建号 / 停用 / 改角色 / 重置口令）；令牌只存本机配置、`/api/state` 输出前屏蔽，口令不落桌面端。③ 设备列改由账号设备簿驱动：登录后「我的设备」= 账号里 `owner` 是我的，「共享给我」= 别人授权给我的；账号服务连不上自动回落本地识别码，离线照样能直连。④ 连接前判权：开流前校 `view`、键鼠前校 `control`，命中但没权限直接中文拦下（「账号里只给了「看画面」，不能操作键鼠」），对端不在设备簿则不拦，避免把陌生人挡在外面。⑤ 远控编码改自适应：每帧量截屏 + 编码 + 发送耗时，连续 3 帧超 1.3× 目标间隔降一档、连续 45 帧低于 0.5× 升一档，四档阶梯同时调宽度、质量、帧率，切换时重置计时并在日志里写明「链路跟不上/有余量，降到第 N 档」。**H.264 这一版没做**：走 Windows Media Foundation 要 cgo，本机没有 C 工具链（`CGO_ENABLED=0`），所以数据面仍是 QUIC 上的 JPEG 帧流，接口已经按「换编码器只改一处」预留。⑥ 飞牛侧新增 `tools/fnos-account-proxy.sh`：一条命令给账号服务挂域名反代（写 `/etc/nginx/conf.d/yun-account.conf` → `nginx -t` → 通过才 reload，失败自动回滚），账号库继续是 NAS 上的一个 SQLite 文件
