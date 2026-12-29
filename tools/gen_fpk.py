@@ -55,7 +55,7 @@ w("config/resource", "{}\n")
 # ---------------- cmd/main ----------------
 w("cmd/main", r"""#!/bin/bash
 # 雲远程 · 飞牛应用启停入口
-# 只做两件事：起「会合/中继」（hub）和「穿透出口」（node），都可无界面静默跑。
+# 只做三件事：起「会合/中继」（hub）、「账号库」（account）和「穿透出口」（node），都可无界面静默跑。
 set -u
 
 # 应用中心调用本脚本时的工作目录/环境变量不一定是 app 目录，
@@ -71,6 +71,11 @@ NODE_PID="${VAR}/node.pid"
 APP_USER="${TRIM_USERNAME:-yunremote}"
 APP_GROUP="${TRIM_GROUPNAME:-$APP_USER}"
 HUB_PORT="${YUNREMOTE_PORT:-8088}"
+# 账号服务：桌面端/手机端登录、绑设备、拿授权都走它。它挂了不影响已能连的远控。
+ACCOUNT_PORT="${YUNREMOTE_ACCOUNT_PORT:-8090}"
+ACCOUNT_PID="${VAR}/account.pid"
+ACCOUNT_DB="${VAR}/data/account.db"
+ADMIN_TXT="${VAR}/account-admin.txt"
 
 mkdir -p "$VAR" 2>/dev/null || exit 1
 
@@ -103,6 +108,49 @@ ensure_cfg() {
 }
 
 # 应用中心就是用应用用户（yunremote）来跑本脚本的，所以别再 runuser 降权
+# 账号服务首次启动要有一个管理员：口令随机生成后写进 account-admin.txt，
+# 之后每次启动都带上（库里已有账号时服务会忽略这个参数）。
+# 用户自己改过口令后可以删掉这个文件，删了也不会再生成（因为库非空）。
+ensure_admin_pw() {
+  if [ ! -s "$ADMIN_TXT" ]; then
+    local pw
+    pw="$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 16)"
+    printf 'admin:%s\n' "$pw" > "$ADMIN_TXT"
+    chown "$APP_USER:$APP_GROUP" "$ADMIN_TXT" 2>/dev/null
+    chmod 600 "$ADMIN_TXT"
+    log "已生成账号服务管理员口令（见 account-admin.txt）"
+  fi
+}
+
+# 账号服务不是远控的必要条件，所以它起不来只记日志、不阻塞应用启动
+start_account() {
+  local pid pw i
+  pid="$(pid_of "$ACCOUNT_PID")"
+  if alive "$pid" "$APP_DIR/yunremote-account"; then return 0; fi
+  if [ ! -x "$APP_DIR/yunremote-account" ]; then
+    log "安装包里没有账号服务二进制，跳过"
+    return 0
+  fi
+  ensure_admin_pw
+  pw="$(head -n1 "$ADMIN_TXT" 2>/dev/null)"
+  mkdir -p "${VAR}/data"
+  env HOME="$VAR" "$APP_DIR/yunremote-account" \
+    -listen ":${ACCOUNT_PORT}" -db "$ACCOUNT_DB" -bootstrap-admin "$pw" \
+    >> "$LOG" 2>&1 9>&- &
+  echo "$!" > "$ACCOUNT_PID"
+  for i in $(seq 1 40); do
+    if alive "$(pid_of "$ACCOUNT_PID")" "$APP_DIR/yunremote-account" &&
+       curl -fsS -m 2 "http://127.0.0.1:${ACCOUNT_PORT}/api/health" >/dev/null 2>&1; then
+      log "账号服务已就绪 :${ACCOUNT_PORT}"
+      return 0
+    fi
+    sleep 0.5
+  done
+  log "账号服务启动超时（远控不受影响）"
+  rm -f "$ACCOUNT_PID"
+  return 0
+}
+
 start_hub() {
   local pid
   pid="$(pid_of "$HUB_PID")"
@@ -168,23 +216,26 @@ case "${1:-}" in
       pkill -x easytier-core 2>/dev/null && { log "清理遗留组网内核"; sleep 1; }
     fi
     start_hub || { stop_one "$NODE_PID" "$APP_DIR/yunremote-node"; exit 1; }
-    start_node || { stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"; exit 1; }
+    # 账号服务失败不拖垮应用：远控照样能连，只是登录/绑定暂时不可用
+    start_account || log "账号服务未就绪"
+    start_node || { stop_one "$ACCOUNT_PID" "$APP_DIR/yunremote-account"; stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"; exit 1; }
     ;;
   stop)
     # 锁住是为了和 start 互斥；万一被历史进程占着也不能拒绝停止，否则面板点"停止"会失效
     exec 9>"$VAR/lifecycle.lock"
     flock -w 5 9 || log "生命周期锁被占用，仍继续停止"
     stop_one "$NODE_PID" "$APP_DIR/yunremote-node"
+    stop_one "$ACCOUNT_PID" "$APP_DIR/yunremote-account"
     stop_one "$HUB_PID" "$APP_DIR/yunremote-hub"
-    # 兜底：按进程名清掉本应用的残留进程（含组网内核），避免 11010/8088 端口被占
-    for name in yunremote-hub yunremote-node easytier-core; do
+    # 兜底：按进程名清掉本应用的残留进程（含组网内核），避免 11010/8088/8090 端口被占
+    for name in yunremote-hub yunremote-node yunremote-account easytier-core; do
       pkill -TERM -x "$name" 2>/dev/null
     done
     sleep 2
-    for name in yunremote-hub yunremote-node easytier-core; do
+    for name in yunremote-hub yunremote-node yunremote-account easytier-core; do
       pkill -KILL -x "$name" 2>/dev/null
     done
-    rm -f "$HUB_PID" "$NODE_PID"
+    rm -f "$HUB_PID" "$NODE_PID" "$ACCOUNT_PID"
     ;;
   status)
     status_app && exit 0 || exit 3
@@ -336,7 +387,7 @@ exit 0
 w("cmd/uninstall_callback", """#!/bin/bash
 # 卸载：只收尾进程与锁，数据目录（令牌、识别码）留在 @appdata 里，重装可继续用
 set -u
-rm -f "${TRIM_PKGVAR}/hub.pid" "${TRIM_PKGVAR}/node.pid" "${TRIM_PKGVAR}/lifecycle.lock" 2>/dev/null
+rm -f "${TRIM_PKGVAR}/hub.pid" "${TRIM_PKGVAR}/node.pid" "${TRIM_PKGVAR}/account.pid" "${TRIM_PKGVAR}/lifecycle.lock" 2>/dev/null
 exit 0
 """, 0o755)
 
@@ -398,6 +449,8 @@ def build(pkg_dir, out_name):
 
 build("hub", "yunremote-hub")
 build(os.path.join("app", "cmd", "yunremote-node"), "yunremote-node")
+# 账号服务：独立二进制，跟着包一起发；装好后由 cmd/main 拉起来
+build("account", "yunremote-account")
 
 # 组网内核：优先用 dist/ 里的 linux 版，其次环境变量 EASYTIER_CORE 指定
 et_candidates = [
