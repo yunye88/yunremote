@@ -40,9 +40,19 @@ public final class Mesh {
     /** 家里局域网段，由 NAS 宣告过来。 */
     public static final String LAN_CIDR = "192.168.0.0/24";
     public static final String VNET_CIDR = "10.144.144.0/24";
-    /** 通道开着时手机要连的那台电脑：家里局域网的地址，经 NAS 子网代理过去。 */
-    public static final String TARGET_HOST = "192.168.0.60";
+    /**
+     * 通道开着时手机要连的那台电脑。
+     *
+     * <p>优先打 NAS 那个虚拟网关上的转发口（NAS 把 8899 直通到家里电脑）：
+     * 目标落在虚拟网段 10.144.144.0/24 里，TUN 上一定有这条路由，
+     * 不依赖「NAS 有没有把 192.168.0.0/24 宣告过来」这一步。
+     */
+    public static final String TARGET_HOST = "10.144.144.1";
+    /** 家里电脑的本地址，虚拟网关这条没通时再试它（走 NAS 的子网代理）。 */
+    public static final String FALLBACK_HOST = "192.168.0.60";
     public static final int TARGET_PORT = 8899;
+    /** 上一次真正探通的地址，界面与远控页按它拼 URL。 */
+    private static volatile String goodHost = null;
     /** 请求系统 VPN 授权的 requestCode。 */
     public static final int REQ_VPN = 1001;
 
@@ -218,15 +228,33 @@ public final class Mesh {
      * @return null 表示通了；否则是一句给人看的原因
      */
     public static String probe() {
+        String last = "连不上电脑";
+        for (String h : new String[]{TARGET_HOST, FALLBACK_HOST}) {
+            last = probeHost(h);
+            if (last == null) {
+                goodHost = h;
+                return null;
+            }
+        }
+        return last;
+    }
+
+    /** 实际用哪个地址：探通过就用探通的那个，没探过按虚拟网关。 */
+    public static String host() {
+        String g = goodHost;
+        return (g != null && g.length() > 0) ? g : TARGET_HOST;
+    }
+
+    private static String probeHost(String host) {
         HttpURLConnection conn = null;
         try {
-            URL u = new URL("http://" + TARGET_HOST + ":" + TARGET_PORT + "/api/ping");
+            URL u = new URL("http://" + host + ":" + TARGET_PORT + "/api/ping");
             conn = (HttpURLConnection) u.openConnection();
             conn.setConnectTimeout(3000);
             conn.setReadTimeout(3000);
             conn.setRequestProperty("Accept", "application/json");
             int sc = conn.getResponseCode();
-            if (sc != 200) return "电脑回了 " + sc;
+            if (sc != 200) return host + " 回了 " + sc;
             InputStream in = conn.getInputStream();
             byte[] buf = new byte[1024];
             int n = in.read(buf);
@@ -234,15 +262,15 @@ public final class Mesh {
             if (n <= 0) return "电脑没回内容";
             String body = new String(buf, 0, n, "UTF-8");
             if (body.contains("yunremote") || body.contains("kind")) return null;
-            return "电脑端口上不是雲远程";
+            return host + " 端口上不是雲远程";
         } catch (Throwable t) {
             String m = String.valueOf(t.getMessage());
             String low = m.toLowerCase();
             if (low.contains("timed out") || low.contains("timeout")) {
-                return "到 " + TARGET_HOST + " 超时（电脑没开机，或通道还没通）";
+                return "到 " + host + " 超时（电脑没开机，或通道还没通）";
             }
             if (low.contains("refused")) {
-                return TARGET_HOST + " 拒绝连接（电脑端软件没运行）";
+                return host + " 拒绝连接（电脑端软件没运行）";
             }
             if (low.contains("unreachable") || low.contains("no route")) {
                 return "通道还没把家里的网段带过来";
@@ -255,7 +283,7 @@ public final class Mesh {
 
     /** 给界面显示的目标地址。 */
     public static String target() {
-        return TARGET_HOST + ":" + TARGET_PORT;
+        return host() + ":" + TARGET_PORT;
     }
 
     /**
