@@ -76,6 +76,10 @@ ACCOUNT_PORT="${YUNREMOTE_ACCOUNT_PORT:-8090}"
 ACCOUNT_PID="${VAR}/account.pid"
 ACCOUNT_DB="${VAR}/data/account.db"
 ADMIN_TXT="${VAR}/account-admin.txt"
+# 外网那一路：同进程多开一个 HTTPS 监听，证书直接复用飞牛面板签好的那张
+TLS_PORT="${YUNREMOTE_TLS_PORT:-8443}"
+TLS_DIR="${VAR}/data/tls"
+CERT_REG="/usr/trim/etc/network_cert_all.conf"
 
 mkdir -p "$VAR" 2>/dev/null || exit 1
 
@@ -122,9 +126,35 @@ ensure_admin_pw() {
   fi
 }
 
+# 从飞牛证书库里挑域名证书，拷进应用自己的目录（应用用户读不到 /usr/trim 下的私钥）。
+# 找不到证书就返回空，账号服务只开局域网那一路。
+ensure_tls() {
+  local want dir src
+  want="${YUNREMOTE_TLS_DOMAIN:-nas00.cn}"
+  [ -s "${TLS_DIR}/server.crt" ] && [ -s "${TLS_DIR}/server.key" ] && { echo "${TLS_PORT}"; return 0; }
+  mkdir -p "$TLS_DIR" 2>/dev/null || return 0
+  for dir in $(ls -d /usr/trim/var/trim_connect/ssls/"${want}"/*/ 2>/dev/null); do
+    if [ -s "${dir}fullchain.crt" ] && [ -s "${dir}${want}.key" ]; then
+      src="$dir"; break
+    fi
+    if [ -s "${dir}${want}.crt" ] && [ -s "${dir}${want}.key" ]; then
+      src="$dir"; break
+    fi
+  done
+  [ -n "${src:-}" ] || { log "没找到 ${want} 的证书，外网 HTTPS 端口不开"; return 0; }
+  if [ -s "${src}fullchain.crt" ]; then cp -f "${src}fullchain.crt" "$TLS_DIR/server.crt"
+  else cp -f "${src}${want}.crt" "$TLS_DIR/server.crt"; fi
+  cp -f "${src}${want}.key" "$TLS_DIR/server.key"
+  chown -R "$APP_USER:$APP_GROUP" "$TLS_DIR" 2>/dev/null
+  chmod 600 "$TLS_DIR/server.key" 2>/dev/null
+  chmod 644 "$TLS_DIR/server.crt" 2>/dev/null
+  log "已取用 ${want} 证书，外网 HTTPS 监听 :${TLS_PORT}"
+  echo "${TLS_PORT}"
+}
+
 # 账号服务不是远控的必要条件，所以它起不来只记日志、不阻塞应用启动
 start_account() {
-  local pid pw i
+  local pid pw i tlsport extra
   pid="$(pid_of "$ACCOUNT_PID")"
   if alive "$pid" "$APP_DIR/yunremote-account"; then return 0; fi
   if [ ! -x "$APP_DIR/yunremote-account" ]; then
@@ -134,14 +164,19 @@ start_account() {
   ensure_admin_pw
   pw="$(head -n1 "$ADMIN_TXT" 2>/dev/null)"
   mkdir -p "${VAR}/data"
+  tlsport="$(ensure_tls)"
+  extra=""
+  if [ -n "$tlsport" ]; then
+    extra="-tls-listen :${tlsport} -tls-cert ${TLS_DIR}/server.crt -tls-key ${TLS_DIR}/server.key"
+  fi
   env HOME="$VAR" "$APP_DIR/yunremote-account" \
-    -listen ":${ACCOUNT_PORT}" -db "$ACCOUNT_DB" -bootstrap-admin "$pw" \
+    -listen ":${ACCOUNT_PORT}" -db "$ACCOUNT_DB" -bootstrap-admin "$pw" $extra \
     >> "$LOG" 2>&1 9>&- &
   echo "$!" > "$ACCOUNT_PID"
   for i in $(seq 1 40); do
     if alive "$(pid_of "$ACCOUNT_PID")" "$APP_DIR/yunremote-account" &&
        curl -fsS -m 2 "http://127.0.0.1:${ACCOUNT_PORT}/api/health" >/dev/null 2>&1; then
-      log "账号服务已就绪 :${ACCOUNT_PORT}"
+      log "账号服务已就绪 :${ACCOUNT_PORT}$( [ -n "$tlsport" ] && echo " / https :${tlsport}" )"
       return 0
     fi
     sleep 0.5
