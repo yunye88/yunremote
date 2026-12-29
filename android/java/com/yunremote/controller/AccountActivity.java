@@ -1,6 +1,7 @@
 package com.yunremote.controller;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
@@ -29,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 public class AccountActivity extends Activity {
 
     private boolean dark;
+    private boolean gate;
     private LinearLayout col;
     private TextView status;
     private EditText urlField, userField, passField;
@@ -41,9 +43,17 @@ public class AccountActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        gate = getIntent().getBooleanExtra("gate", false);
         dark = Ui.dark(this);
         Ui.systemBars(this, dark);
         build();
+    }
+
+    /** 登录门模式下登录/注册成功就收工回首页；点「以后再说」也收工，但记住不再拦。 */
+    private void leave(boolean ok) {
+        if (ok) Store.setGateSkipped(this, false);
+        setResult(ok ? RESULT_OK : RESULT_CANCELED);
+        finish();
     }
 
     private void build() {
@@ -55,16 +65,21 @@ public class AccountActivity extends Activity {
         sc.addView(col);
 
         LinearLayout top = Ui.row(this);
-        TextView back = Ui.label(this, "‹ 返回", 14f, Ui.ACCENT, false);
+        TextView back = Ui.label(this, gate ? "以后再说" : "‹ 返回", 14f, Ui.ACCENT, false);
         back.setPadding(0, Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
         back.setClickable(true);
         back.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                if (gate) {
+                    Store.setGateSkipped(AccountActivity.this, true);
+                    leave(false);
+                    return;
+                }
                 finish();
             }
         });
         top.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 84), ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView title = Ui.label(this, "账号", 16f, Ui.text(dark), true);
+        TextView title = Ui.label(this, gate ? "登录雲远程" : "账号", 16f, Ui.text(dark), true);
         title.setGravity(Gravity.CENTER);
         top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         top.addView(new View(this), new LinearLayout.LayoutParams(Ui.dp(this, 84), Ui.dp(this, 1)));
@@ -150,6 +165,11 @@ public class AccountActivity extends Activity {
                                 r.optJSONObject("user") != null ? r.optJSONObject("user").optString("username") : u,
                                 r.optJSONObject("user") != null ? r.optJSONObject("user").optString("role") : "user");
                         passField.setText("");
+                        if (gate) {
+                            Store.setGateSkipped(AccountActivity.this, false);
+                            leave(true);
+                            return;
+                        }
                         info("已登录：" + Store.acctUser(AccountActivity.this));
                         paint();
                     }
@@ -235,6 +255,24 @@ public class AccountActivity extends Activity {
                         String code = r.optString("recovery_code");
                         regPass.setText("");
                         regPass2.setText("");
+                        if (gate) {
+                            Store.setGateSkipped(AccountActivity.this, false);
+                            if (code.length() > 0) {
+                                new AlertDialog.Builder(AccountActivity.this)
+                                        .setTitle("把这串恢复码抄下来")
+                                        .setMessage(code + "\n\n忘记口令时只有它能找回，只显示这一次。")
+                                        .setPositiveButton("已抄好，进入软件", new android.content.DialogInterface.OnClickListener() {
+                                            public void onClick(android.content.DialogInterface d, int w) {
+                                                leave(true);
+                                            }
+                                        })
+                                        .setCancelable(false)
+                                        .show();
+                                return;
+                            }
+                            leave(true);
+                            return;
+                        }
                         info(code.length() > 0
                                 ? "注册成功。恢复码：" + code + "（只显示这一次，请抄好）"
                                 : "注册成功，已登录");
@@ -303,7 +341,9 @@ public class AccountActivity extends Activity {
         Ui.spacer(col, Ui.dp(this, 18));
 
         // ---------- 改密 ----------
-        col.addView(sectionTitle("修改口令"));
+        // 登录门模式下还没登录，改密/换恢复码用不上，先不摆出来。
+        if (!gate) {
+            col.addView(sectionTitle("修改口令"));
         LinearLayout pwCard = Ui.cardView(this, dark);
         TextView pwNote = Ui.label(this, "改完其它设备上的登录会一起失效，需要用新口令重新登录。", 12f, Ui.sub(dark), false);
         pwCard.addView(pwNote);
@@ -383,6 +423,7 @@ public class AccountActivity extends Activity {
         csl.topMargin = Ui.dp(this, 10);
         codeCard.addView(recShow, csl);
         col.addView(codeCard);
+        }
 
         Ui.spacer(col, Ui.dp(this, 24));
         TextView foot = Ui.label(this, "口令以 argon2id 哈希存在你自己的节点上，连我们也看不到。",

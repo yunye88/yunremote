@@ -34,6 +34,10 @@
         </activity>
 
         <activity
+            android:name=".DeviceActivity"
+            android:theme="@style/AppTheme" />
+
+        <activity
             android:name=".RemoteActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/RemoteTheme" />

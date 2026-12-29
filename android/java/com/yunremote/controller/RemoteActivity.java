@@ -1,268 +1,530 @@
 package com.yunremote.controller;
 
 import android.app.Activity;
-import android.content.Context;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.os.Build;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
 import android.view.WindowManager;
-import android.webkit.WebChromeClient;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
-/** 控制页：原生外壳里跑电脑端那套控制界面，全屏沉浸、屏幕常亮。 */
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
+import java.util.concurrent.LinkedBlockingQueue;
+
+/**
+ * 远控画面页：全原生。
+ *
+ * 画面走电脑端的 /api/rd/stream（MJPEG，一路长连接），这里自己解 multipart、自己解 JPEG、
+ * 自己映射触摸坐标，不塞 WebView、不打开浏览器。键鼠事件发 /api/rd/input。
+ */
 public class RemoteActivity extends Activity {
 
-    private WebView web;
-    private ProgressBar bar;
-    private LinearLayout errorBox;
-    private TextView errorMsg;
-    private boolean dark;
-    private String url;
-    private String code;
+    private static final int QUEUE = 6;
+
     private String host;
-    private int port;
+    private int port = 8899;
+    private String code;
     private String name;
-    private long lastBack;
+    private boolean inputOn = true;
+
+    private ImageView screen;
+    private TextView status;
+    private TextView hint;
+    private TextView retry;
+
+    private volatile boolean alive = true;
+    private volatile int bw = 0, bh = 0;
+    private volatile float lastNx = 0.5f, lastNy = 0.5f;
+    private volatile long lastMoveAt = 0;
+    private boolean rightBtn = false;
+
+    private final LinkedBlockingQueue<String> outbox = new LinkedBlockingQueue<String>(QUEUE);
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        dark = Ui.dark(this);
         Intent in = getIntent();
         host = in.getStringExtra("host");
         port = in.getIntExtra("port", LanScanner.PORT);
         code = in.getStringExtra("code");
         name = in.getStringExtra("name");
-        url = "http://" + host + ":" + port + "/?k=" + code;
+        inputOn = in.getBooleanExtra("input", true);
+        if (host == null || host.length() == 0) {
+            Ui.toast(this, "缺少电脑地址");
+            finish();
+            return;
+        }
 
-        Window w = getWindow();
-        w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        w.setStatusBarColor(Color.BLACK);
-        w.setNavigationBarColor(Color.BLACK);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        getWindow().setStatusBarColor(Color.BLACK);
+        getWindow().setNavigationBarColor(Color.BLACK);
         immersive();
 
+        build();
+        startSender();
+        startStream();
+    }
+
+    private void immersive() {
+        View dv = getWindow().getDecorView();
+        dv.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    @Override
+    protected void onDestroy() {
+        alive = false;
+        if (screen != null) screen.setImageBitmap(null);
+        super.onDestroy();
+    }
+
+    // ---------------- 界面 ----------------
+
+    private void build() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xFF0B0D11);
 
-        web = new WebView(this);
-        web.setBackgroundColor(0xFF0B0D11);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
-        s.setBuiltInZoomControls(false);
-        s.setDisplayZoomControls(false);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        s.setUserAgentString(s.getUserAgentString() + " YunRemoteApp/0.9.4");
-        if (Build.VERSION.SDK_INT >= 21) {
-            s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        }
-        web.setLongClickable(false);
-        web.setHapticFeedbackEnabled(false);
-        web.setOnLongClickListener(new View.OnLongClickListener() {
-            public boolean onLongClick(View v) {
-                return true; // 画面上的长按交给页面自己处理，别弹系统选择菜单
+        screen = new ImageView(this);
+        screen.setBackgroundColor(0xFF0B0D11);
+        screen.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        screen.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View v, MotionEvent e) {
+                return touch(v, e);
             }
         });
+        root.addView(screen, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
-        web.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView v, String u) {
-                if (u != null && u.startsWith("http")) return false;
-                return true;
-            }
+        // 顶栏：返回 + 名字 + 状态
+        LinearLayout top = Ui.row(this);
+        top.setBackground(Ui.round(0xB3000000, Ui.dp(this, 18), 0, 0));
+        int p = Ui.dp(this, 12);
+        top.setPadding(p, Ui.dp(this, 8), p, Ui.dp(this, 8));
 
-            @Override
-            public void onPageStarted(WebView v, String u, Bitmap favicon) {
-                bar.setVisibility(View.VISIBLE);
-                errorBox.setVisibility(View.GONE);
-            }
-
-            @Override
-            public void onPageFinished(WebView v, String u) {
-                bar.setVisibility(View.GONE);
-                errorBox.setVisibility(View.GONE);
-                touch();
-            }
-
-            @Override
-            public void onReceivedError(WebView v, int errorCode, String description, String failingUrl) {
-                if (failingUrl != null && failingUrl.contains("/api/")) return;
-                bar.setVisibility(View.GONE);
-                showError(description);
-            }
-        });
-
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onProgressChanged(WebView v, int p) {
-                if (p >= 100) bar.setVisibility(View.GONE);
-            }
-        });
-
-        root.addView(web, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 2.5f));
-        blp.gravity = Gravity.TOP;
-        root.addView(bar, blp);
-
-        root.addView(buildErrorBox(), new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        setContentView(root);
-        web.loadUrl(url);
-    }
-
-    private View buildErrorBox() {
-        errorBox = Ui.column(this);
-        errorBox.setBackgroundColor(0xFF0B0D11);
-        errorBox.setGravity(Gravity.CENTER);
-        errorBox.setVisibility(View.GONE);
-        int p = Ui.dp(this, 30);
-        errorBox.setPadding(p, p, p, p);
-
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_logo);
-        int s = Ui.dp(this, 72);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(s, s);
-        llp.gravity = Gravity.CENTER_HORIZONTAL;
-        errorBox.addView(logo, llp);
-
-        TextView t = Ui.label(this, "连不上这台电脑", 18f, 0xFFF2F4F8, true);
-        t.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.gravity = Gravity.CENTER_HORIZONTAL;
-        tlp.topMargin = Ui.dp(this, 16);
-        errorBox.addView(t, tlp);
-
-        errorMsg = Ui.label(this, "", 13f, 0xFF8B96A6, false);
-        errorMsg.setGravity(Gravity.CENTER);
-        errorMsg.setLineSpacing(Ui.dp(this, 4), 1f);
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.gravity = Gravity.CENTER_HORIZONTAL;
-        mlp.topMargin = Ui.dp(this, 10);
-        errorBox.addView(errorMsg, mlp);
-
-        TextView retry = Ui.primaryButton(this, "重试");
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 160), ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.gravity = Gravity.CENTER_HORIZONTAL;
-        rlp.topMargin = Ui.dp(this, 22);
-        retry.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                errorBox.setVisibility(View.GONE);
-                web.loadUrl(url);
-            }
-        });
-        errorBox.addView(retry, rlp);
-
-        TextView back = Ui.label(this, "返回", 13.5f, 0xFF8B96A6, false);
+        TextView back = Ui.label(this, "‹", 24f, 0xFFFFFFFF, false);
         back.setGravity(Gravity.CENTER);
-        back.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
+        back.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 10), 0);
         back.setClickable(true);
         back.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 finish();
             }
         });
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+        top.addView(back);
+
+        LinearLayout mid = Ui.column(this);
+        TextView nm = Ui.label(this, name == null || name.isEmpty() ? host : name, 13.5f, 0xFFFFFFFF, true);
+        nm.setSingleLine(true);
+        mid.addView(nm);
+        status = Ui.label(this, "连接中…", 11f, 0xFF9DB0C7, false);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.gravity = Gravity.CENTER_HORIZONTAL;
-        errorBox.addView(back, blp);
-        return errorBox;
-    }
+        slp.topMargin = Ui.dp(this, 2);
+        mid.addView(status, slp);
+        top.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-    private void showError(String desc) {
-        String hint = "请确认手机和电脑在同一个 Wi-Fi，电脑端的「允许手机访问」是打开的。";
-        errorMsg.setText((desc == null || desc.isEmpty() ? "" : desc + "\n") + hint);
-        errorBox.setVisibility(View.VISIBLE);
-    }
+        TextView right = Ui.label(this, inputOn ? "可操作" : "只看画面", 11f, 0xFF9DB0C7, false);
+        top.addView(right);
 
-    /** 这次连上了：刷新设备列表里的「最近使用」和时间。 */
-    private void touch() {
-        Device d = new Device(name == null ? host : name, host, port, code);
-        d.lastAt = System.currentTimeMillis();
-        Store.upsert(this, d);
-    }
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        tlp.leftMargin = Ui.dp(this, 10);
+        tlp.rightMargin = Ui.dp(this, 10);
+        tlp.topMargin = Ui.dp(this, 10);
+        root.addView(top, tlp);
 
-    private void immersive() {
-        Window w = getWindow();
-        w.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-    }
+        // 底栏工具：左/右键、滚轮、键盘
+        LinearLayout tools = Ui.row(this);
+        tools.setBackground(Ui.round(0xB3000000, Ui.dp(this, 18), 0, 0));
+        int tp = Ui.dp(this, 10);
+        tools.setPadding(tp, tp, tp, tp);
+        if (inputOn) {
+            final TextView lb = pill("左键");
+            lb.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    rightBtn = !rightBtn;
+                    lb.setText(rightBtn ? "右键" : "左键");
+                }
+            });
+            tools.addView(lb);
 
-    @Override
-    public void onWindowFocusChanged(boolean has) {
-        super.onWindowFocusChanged(has);
-        if (has) immersive();
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (errorBox != null && errorBox.getVisibility() == View.VISIBLE) {
-            finish();
-            return;
+            tools.addView(pillBtn("滚轮↑", new Runnable() {
+                public void run() {
+                    wheel(-1);
+                }
+            }));
+            tools.addView(pillBtn("滚轮↓", new Runnable() {
+                public void run() {
+                    wheel(1);
+                }
+            }));
+            tools.addView(pillBtn("键盘", new Runnable() {
+                public void run() {
+                    keyboard();
+                }
+            }));
         }
-        if (web != null && web.canGoBack()) {
-            web.goBack();
-            return;
-        }
-        long now = System.currentTimeMillis();
-        if (now - lastBack < 2000) {
-            finish();
-        } else {
-            lastBack = now;
-            Ui.toast(this, "再按一次返回，退出控制");
+        tools.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        blp.leftMargin = Ui.dp(this, 10);
+        blp.bottomMargin = Ui.dp(this, 18);
+        root.addView(tools, blp);
+
+        hint = Ui.label(this, inputOn ? "点一下是左键、拖动是移动" : "只看画面：不发送任何键鼠事件",
+                11f, 0xFF8A98AA, false);
+        hint.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        hlp.bottomMargin = Ui.dp(this, 88);
+        root.addView(hint, hlp);
+
+        retry = Ui.label(this, "点这里重试", 14f, 0xFFFFFFFF, true);
+        retry.setGravity(Gravity.CENTER);
+        retry.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12));
+        retry.setBackground(Ui.round(0xFF2E8BFF, Ui.dp(this, 15), 0, 0));
+        retry.setVisibility(View.GONE);
+        retry.setClickable(true);
+        retry.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                retry.setVisibility(View.GONE);
+                status.setText("连接中…");
+                status.setTextColor(0xFF9DB0C7);
+                restart();
+            }
+        });
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        root.addView(retry, rlp);
+
+        setContentView(root);
+    }
+
+    private TextView pill(String s) {
+        TextView t = Ui.label(this, s, 12.5f, 0xFFFFFFFF, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
+        t.setBackground(Ui.ripple(0x33FFFFFF, Ui.dp(this, 12), Ui.round(0x33FFFFFF, Ui.dp(this, 12), 0, 0)));
+        t.setClickable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = Ui.dp(this, 8);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private TextView pillBtn(String s, final Runnable action) {
+        TextView t = pill(s);
+        t.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                action.run();
+            }
+        });
+        return t;
+    }
+
+    // ---------------- 画面流 ----------------
+
+    private void restart() {
+        alive = false;
+        if (screen != null) screen.setImageBitmap(null);
+        bw = 0;
+        bh = 0;
+        alive = true;
+        startStream();
+    }
+
+    private void startStream() {
+        final int width = Math.min(1920, Math.max(960, getResources().getDisplayMetrics().widthPixels));
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                readStream(width);
+            }
+        }, "rd-stream");
+        t.start();
+    }
+
+    private void readStream(int width) {
+        HttpURLConnection conn = null;
+        try {
+            String u = "http://" + host + ":" + port + "/api/rd/stream?w=" + width + "&q=70&fps=12";
+            conn = (HttpURLConnection) new URL(u).openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(0);
+            conn.setRequestProperty("Accept", "multipart/x-mixed-replace");
+            InputStream raw = conn.getInputStream();
+
+            String ct = conn.getContentType();
+            if (ct != null && ct.toLowerCase(Locale.US).contains("json")) {
+                fail(readAll(raw));
+                return;
+            }
+            BufferedInputStream in = new BufferedInputStream(raw, 128 * 1024);
+            int seen = 0;
+            long tickAt = System.currentTimeMillis();
+            while (alive) {
+                int len = -1;
+                boolean blank = false;
+                while (alive) {
+                    String line = readLine(in);
+                    if (line == null) throw new java.io.IOException("画面流被关掉了");
+                    String low = line.toLowerCase(Locale.US);
+                    if (low.startsWith("content-length:")) {
+                        try {
+                            len = Integer.parseInt(line.substring(15).trim());
+                        } catch (Exception ignored) {
+                        }
+                    } else if (line.length() == 0) {
+                        blank = true;
+                        if (len > 0) break;
+                    }
+                }
+                if (!blank || len <= 0) continue;
+                byte[] buf = new byte[len];
+                int off = 0;
+                while (off < len && alive) {
+                    int n = in.read(buf, off, len - off);
+                    if (n < 0) throw new java.io.IOException("画面流断开");
+                    off += n;
+                }
+                if (!alive) break;
+                final Bitmap bmp = BitmapFactory.decodeByteArray(buf, 0, len);
+                if (bmp == null) continue;
+                bw = bmp.getWidth();
+                bh = bmp.getHeight();
+                seen++;
+                final int fps;
+                long now = System.currentTimeMillis();
+                if (now - tickAt >= 1000) {
+                    fps = Math.round(seen * 1000f / (now - tickAt));
+                    seen = 0;
+                    tickAt = now;
+                } else {
+                    fps = -1;
+                }
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (!alive) {
+                            bmp.recycle();
+                            return;
+                        }
+                        screen.setImageBitmap(bmp);
+                        if (hint != null && hint.getVisibility() == View.VISIBLE && bw > 0) {
+                            hint.postDelayed(new Runnable() {
+                                public void run() {
+                                    if (hint != null) hint.setVisibility(View.GONE);
+                                }
+                            }, 3200);
+                        }
+                        if (fps >= 0 && status != null) {
+                            status.setText(fps + " 帧/秒 · " + bw + "×" + bh);
+                            status.setTextColor(0xFF7BE0A0);
+                        }
+                    }
+                });
+            }
+        } catch (final Throwable e) {
+            if (alive) fail(e.getMessage() == null ? "连不上" : e.getMessage());
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
-    @Override
-    protected void onPause() {
-        super.onPause();
-        if (web != null) web.onPause();
+    private void fail(String msg) {
+        final String text = msg == null ? "连不上" : msg;
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (status != null) {
+                    status.setText(text.length() > 46 ? text.substring(0, 46) + "…" : text);
+                    status.setTextColor(0xFFFF8A8A);
+                }
+                if (retry != null) retry.setVisibility(View.VISIBLE);
+            }
+        });
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        immersive();
-        if (web != null) web.onResume();
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (web != null) {
-            web.loadUrl("about:blank");
-            web.destroy();
-            web = null;
+    private static String readAll(InputStream in) {
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] b = new byte[4096];
+            int n;
+            while ((n = in.read(b)) > 0) {
+                bo.write(b, 0, n);
+                if (bo.size() > 8192) break;
+            }
+            String s = new String(bo.toByteArray(), "UTF-8").trim();
+            int i = s.indexOf("\"error\"");
+            if (i >= 0) {
+                int a = s.indexOf('"', s.indexOf(':', i) + 1);
+                int z = s.indexOf('"', a + 1);
+                if (a > 0 && z > a) return s.substring(a + 1, z);
+            }
+            return s.length() > 0 ? s : "对端没给画面";
+        } catch (Exception e) {
+            return "对端没给画面";
         }
-        super.onDestroy();
+    }
+
+    private String readLine(InputStream in) throws java.io.IOException {
+        StringBuilder sb = new StringBuilder();
+        int c;
+        while ((c = in.read()) >= 0) {
+            if (c == '\n') break;
+            if (c != '\r') sb.append((char) c);
+            if (sb.length() > 512) break;
+        }
+        if (c < 0 && sb.length() == 0) return null;
+        return sb.toString();
+    }
+
+    // ---------------- 触摸与键鼠 ----------------
+
+    private boolean touch(View v, MotionEvent e) {
+        if (!inputOn || bw <= 0 || bh <= 0) return false;
+        float vw = v.getWidth();
+        float vh = v.getHeight();
+        if (vw <= 0 || vh <= 0) return false;
+        float s = Math.min(vw / bw, vh / bh);
+        float lx = (vw - bw * s) / 2f;
+        float ly = (vh - bh * s) / 2f;
+        float nx = (e.getX() - lx) / (bw * s);
+        float ny = (e.getY() - ly) / (bh * s);
+        nx = nx < 0 ? 0 : (nx > 1 ? 1 : nx);
+        ny = ny < 0 ? 0 : (ny > 1 ? 1 : ny);
+        lastNx = nx;
+        lastNy = ny;
+
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            send(String.format(Locale.US, "{\"t\":\"d\",\"x\":%.4f,\"y\":%.4f,\"b\":%d}",
+                    nx, ny, rightBtn ? 3 : 1));
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            long now = System.currentTimeMillis();
+            if (now - lastMoveAt < 40) return true;
+            lastMoveAt = now;
+            send(String.format(Locale.US, "{\"t\":\"m\",\"x\":%.4f,\"y\":%.4f}", nx, ny));
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            send(String.format(Locale.US, "{\"t\":\"u\",\"x\":%.4f,\"y\":%.4f,\"b\":%d}",
+                    nx, ny, rightBtn ? 3 : 1));
+        }
+        return true;
+    }
+
+    private void wheel(int d) {
+        if (!inputOn) return;
+        send(String.format(Locale.US, "{\"t\":\"w\",\"x\":%.4f,\"y\":%.4f,\"d\":%d}",
+                lastNx, lastNy, d));
+    }
+
+    private void keyboard() {
+        if (!inputOn) return;
+        final EditText e = new EditText(this);
+        e.setHint("要打在电脑上的字");
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        e.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        new AlertDialog.Builder(this)
+                .setTitle("发送文字")
+                .setView(e)
+                .setPositiveButton("发送", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        String s = e.getText().toString();
+                        if (s.length() == 0) return;
+                        send("{\"t\":\"txt\",\"s\":" + quote(s) + "}");
+                    }
+                })
+                .setNeutralButton("回车键", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        send("{\"t\":\"k\",\"k\":\"Enter\"}");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private String quote(String s) {
+        StringBuilder sb = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') sb.append('\\').append(c);
+            else if (c == '\n') sb.append("\\n");
+            else if (c < 0x20) continue;
+            else sb.append(c);
+        }
+        return sb.append('"').toString();
+    }
+
+    // ---------------- 事件发送 ----------------
+
+    private void startSender() {
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                while (alive) {
+                    String body;
+                    try {
+                        body = outbox.take();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    post("[" + body + "]");
+                }
+            }
+        }, "rd-input");
+        t.start();
+    }
+
+    /** 移动事件太密就丢最旧的：宁可少发一帧，也不要把链路堵死。 */
+    private void send(String json) {
+        if (!alive) return;
+        if (!outbox.offer(json)) {
+            outbox.poll();
+            outbox.offer(json);
+        }
+    }
+
+    private void post(String body) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL("http://" + host + ":" + port + "/api/rd/input").openConnection();
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(5000);
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+            int sc = c.getResponseCode();
+            InputStream is = sc >= 400 ? c.getErrorStream() : c.getInputStream();
+            if (is != null) {
+                byte[] b = new byte[512];
+                while (is.read(b) > 0) {
+                }
+                is.close();
+            }
+        } catch (Throwable ignored) {
+            // 输入发不出去不打断画面；下一次事件会自动重试
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 }

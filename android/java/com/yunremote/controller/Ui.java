@@ -163,6 +163,37 @@ public final class Ui {
         return b;
     }
 
+    /** 小圆点：在线绿、离线灰。 */
+    public static View dot(Context c, boolean online) {
+        View v = new View(c);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(online ? 0xFF34C759 : (dark(c) ? 0xFF5A6472 : 0xFFAEB6C2));
+        v.setBackground(g);
+        int s = dp(c, 8);
+        v.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        return v;
+    }
+
+    /** 给已有的圆点换上在线/离线颜色。 */
+    public static void paintDot(View v, boolean online) {
+        if (v == null) return;
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(online ? 0xFF34C759 : (dark(v.getContext()) ? 0xFF5A6472 : 0xFFAEB6C2));
+        v.setBackground(g);
+    }
+
+    /** 徽标胶囊：浅底 + 强调色字。 */
+    public static TextView pill(Context c, String s) {
+        boolean d = dark(c);
+        TextView t = label(c, s, 11.5f, ACCENT, false);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(c, 10), dp(c, 5), dp(c, 10), dp(c, 5));
+        t.setBackground(round(accentSoft(d), dp(c, 20), 0, 0));
+        return t;
+    }
+
     public static void spacer(ViewGroup parent, int h) {
         View v = new View(parent.getContext());
         v.setLayoutParams(new LinearLayout.LayoutParams(1, h));

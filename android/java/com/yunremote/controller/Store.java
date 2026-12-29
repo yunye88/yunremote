@@ -21,6 +21,8 @@ public final class Store {
     private static final String K_ACCT_TOKEN = "acct_token";
     private static final String K_ACCT_USER = "acct_user";
     private static final String K_ACCT_ROLE = "acct_role";
+    private static final String K_GATE_SKIP = "gate_skip";
+    private static final String K_LOGS = "logs";
 
     private Store() {
     }
@@ -135,5 +137,85 @@ public final class Store {
                 .remove(K_ACCT_USER)
                 .remove(K_ACCT_ROLE)
                 .apply();
+    }
+
+    /** 启动登录门：用户点了「以后再说」就记住，不再每次拦。 */
+    public static boolean gateSkipped(Context c) {
+        return sp(c).getBoolean(K_GATE_SKIP, false);
+    }
+
+    public static void setGateSkipped(Context c, boolean skip) {
+        sp(c).edit().putBoolean(K_GATE_SKIP, skip).apply();
+    }
+
+    // ---------- 操作记录 ----------
+    // 只记在本机，不上传；每台设备只留最近 12 条。
+
+    public static void addLog(Context c, String deviceKey, String text) {
+        JSONArray arr = readLogs(c);
+        JSONArray next = new JSONArray();
+        JSONObject o = new JSONObject();
+        try {
+            o.put("k", deviceKey == null ? "" : deviceKey);
+            o.put("t", text == null ? "" : text);
+            o.put("at", System.currentTimeMillis());
+            next.put(o);
+        } catch (Exception ignored) {
+        }
+        for (int i = 0; i < arr.length() && next.length() < 120; i++) {
+            JSONObject old = arr.optJSONObject(i);
+            if (old == null) continue;
+            if (deviceKey != null && deviceKey.equals(old.optString("k"))) {
+                int same = 0;
+                for (int j = 1; j < next.length(); j++) {
+                    if (deviceKey.equals(next.optJSONObject(j).optString("k"))) same++;
+                }
+                if (same >= 12) continue;
+            }
+            try {
+                next.put(old);
+            } catch (Exception ignored) {
+            }
+        }
+        sp(c).edit().putString(K_LOGS, next.toString()).apply();
+    }
+
+    public static JSONArray logs(Context c, String deviceKey) {
+        JSONArray all = readLogs(c);
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject o = all.optJSONObject(i);
+            if (o == null) continue;
+            if (deviceKey != null && !deviceKey.equals(o.optString("k"))) continue;
+            try {
+                out.put(o);
+            } catch (Exception ignored) {
+            }
+        }
+        return out;
+    }
+
+    public static void clearLogs(Context c, String deviceKey) {
+        JSONArray all = readLogs(c);
+        JSONArray next = new JSONArray();
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject o = all.optJSONObject(i);
+            if (o == null) continue;
+            if (deviceKey != null && deviceKey.equals(o.optString("k"))) continue;
+            try {
+                next.put(o);
+            } catch (Exception ignored) {
+            }
+        }
+        sp(c).edit().putString(K_LOGS, next.toString()).apply();
+    }
+
+    private static JSONArray readLogs(Context c) {
+        String raw = sp(c).getString(K_LOGS, "[]");
+        try {
+            return new JSONArray(raw);
+        } catch (Exception e) {
+            return new JSONArray();
+        }
     }
 }
