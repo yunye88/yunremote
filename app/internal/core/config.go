@@ -14,7 +14,7 @@ import (
 )
 
 // Version 当前版本，发版时改这里与 VERSION。
-const Version = "3.0.1"
+const Version = "3.1.0"
 
 // Forward 一条端口转发：本机 listen → 对方内网 target。
 type Forward struct {
@@ -58,6 +58,13 @@ type Config struct {
 	// 连线码直连（不经过会合服务器，两边人工交换连码）
 	LinkListen string `json:"link_listen,omitempty"` // 本机直连端口，默认 :43100
 	LinkCode   string `json:"link_code,omitempty"`   // 上次填的对方连码，只为省得每次重填
+
+	// 账号服务（3.1）：登录、设备簿、授权、会话都在这台机器上
+	AccountURL   string `json:"account_url,omitempty"`   // 账号服务地址，默认飞牛上的 :8090
+	AccountToken string `json:"account_token,omitempty"` // 登录换来的令牌（只存令牌，不存口令）
+	AccountUser  string `json:"account_user,omitempty"`  // 登录的账号名
+	AccountRole  string `json:"account_role,omitempty"`  // admin / user
+	AccountExp   int64  `json:"account_exp,omitempty"`   // 令牌到期时间（Unix 秒）
 }
 
 // DialCode 主控端要连的识别码：填了「对方识别码」就按它连，没填就连自己（自测/单机待命）。
@@ -94,6 +101,7 @@ func Default() Config {
 		ClipOn:    true,
 		LinkListen: ":43100",
 		DeviceName: hostName(),
+		AccountURL: "http://192.168.0.21:8090",
 		Forwards: []Forward{
 			{Listen: "127.0.0.1:15666", Target: "192.168.0.21:5666", Enabled: false, Label: "飞牛面板"},
 		},
@@ -190,6 +198,9 @@ func Load() (Config, error) {
 	}
 	if c.LinkListen == "" {
 		c.LinkListen = ":43100"
+	}
+	if c.AccountURL == "" {
+		c.AccountURL = Default().AccountURL
 	}
 	return c, nil
 }

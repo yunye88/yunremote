@@ -496,6 +496,7 @@
       <button data-tab="lan"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.3 7.6 8 3l5.7 4.6"/><path d="M3.9 7v6.2h8.2V7"/></svg></span>内网</button>
       <button data-tab="link"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 11.6 11.6 4.4"/><path d="M6.4 4.4h5.2v5.2"/></svg></span>直连</button>
       <div class="group">系统</div>
+      <button data-tab="account"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.4" r="2.6"/><path d="M2.9 13.4c.7-2.6 2.7-4 5.1-4s4.4 1.4 5.1 4"/></svg></span>账号</button>
       <button data-tab="server"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.6" width="11" height="4.4" rx="1.4"/><rect x="2.5" y="9" width="11" height="4.4" rx="1.4"/><path d="M5.1 4.8h.02M5.1 11.2h.02" stroke-width="2.2"/></svg></span>服务端</button>
       <button data-tab="diag"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.7 8h3.1l1.6-3.5 2.3 7 1.6-3.5h3.1"/></svg></span>体检</button>
       <button data-tab="settings"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.3 5.1h11.4M2.3 10.9h11.4"/><circle cx="6.2" cy="5.1" r="1.75"/><circle cx="10" cy="10.9" r="1.75"/></svg></span>设置</button>
@@ -827,6 +828,90 @@
       </div>
     </section>
 
+    <!-- ========== 账号（3.1） ========== -->
+    <section data-view="account" class="stack hide">
+      <div class="card">
+        <h2>登录账号 <span class="hint">账号库是飞牛上的一个独立服务，口令只换令牌，不落本机配置</span></h2>
+        <div class="row">
+          <label class="field" style="flex:1;min-width:250px">账号服务地址
+            <input type="text" id="acctURL" placeholder="http://192.168.0.21:8090" autocomplete="off">
+          </label>
+          <label class="field" style="min-width:150px">账号
+            <input type="text" id="acctUserIn" placeholder="用户名" autocomplete="username">
+          </label>
+          <label class="field" style="min-width:150px">口令
+            <input type="password" id="acctPassIn" placeholder="口令" autocomplete="current-password">
+          </label>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn" id="btnAcctLogin">登录</button>
+          <button class="ghost" id="btnAcctRegister">建第一个管理员</button>
+          <button class="ghost" id="btnAcctSaveURL">只保存地址</button>
+          <span class="muted" id="acctLoginNote">库里还没有账号时点「建第一个管理员」，建出来的就是管理员。</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>我的账号 <span class="hint">令牌 30 天有效；改口令会让其它设备上的登录失效</span></h2>
+        <div class="props">
+          <div><div class="pl">账号</div><div class="pv" id="acctUserVal">未登录</div></div>
+          <div><div class="pl">角色</div><div class="pv sm" id="acctRoleVal">—</div></div>
+          <div><div class="pl">令牌到期</div><div class="pv sm" id="acctExpVal">—</div></div>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="ghost" id="btnAcctLogout">退出登录</button>
+          <button class="ghost" id="btnAcctClaim">把本机绑到这个账号</button>
+          <span class="muted" id="acctClaimNote">绑定后，这台机器会出现在账号设备簿里（别处登录也能看到）。</span>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <label class="field" style="min-width:150px">原口令<input type="password" id="pwOld" autocomplete="current-password"></label>
+          <label class="field" style="min-width:150px">新口令<input type="password" id="pwNew" autocomplete="new-password"></label>
+          <button class="ghost" id="btnPwChange">改口令</button>
+          <span class="muted" id="pwNote"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>设备授权 <span class="hint">按人按设备给权限：看 / 控制 / 文件 / 命令行，可设到期天数</span></h2>
+        <div class="row">
+          <label class="field" style="min-width:240px">设备<select id="grantDev"><option value="">（先登录）</option></select></label>
+          <label class="field" style="min-width:140px">给账号<input type="text" id="grantUser" placeholder="用户名"></label>
+          <label class="field" style="min-width:120px">权限
+            <select id="grantPerms">
+              <option value="view">只看画面</option>
+              <option value="view control">看 + 控制</option>
+              <option value="view control file">看 + 控制 + 文件</option>
+              <option value="view control file shell">全部（含命令行）</option>
+            </select>
+          </label>
+          <label class="field" style="max-width:120px">有效天数<input type="number" id="grantDays" value="0" min="0" max="3650"></label>
+          <button class="ghost" id="btnGrantAdd">添加 / 更新</button>
+          <button class="ghost" id="btnGrantReload">读名单</button>
+        </div>
+        <div id="grantList" class="muted" style="margin-top:12px">选一台设备，再点「读名单」。</div>
+      </div>
+
+      <div class="card">
+        <h2>登录会话 <span class="hint">哪个客户端、什么时候登的、还剩多久，都能单独吊销</span></h2>
+        <div id="sessList" class="muted">—</div>
+        <div class="row" style="margin-top:12px"><button class="ghost" id="btnSessReload">刷新会话</button></div>
+      </div>
+
+      <div class="card">
+        <h2>成员 <span class="hint">仅管理员；建号、停用、改角色、重置口令</span></h2>
+        <div class="row">
+          <label class="field" style="min-width:150px">账号<input type="text" id="newUserName" autocomplete="off"></label>
+          <label class="field" style="min-width:150px">口令<input type="password" id="newUserPass" autocomplete="new-password"></label>
+          <label class="field" style="min-width:130px">角色
+            <select id="newUserRole"><option value="user">普通账号</option><option value="admin">管理员</option></select>
+          </label>
+          <button class="ghost" id="btnUserAdd">创建账号</button>
+          <button class="ghost" id="btnUsersReload">刷新名单</button>
+        </div>
+        <div id="userList" class="muted" style="margin-top:12px">—</div>
+      </div>
+    </section>
+
     <!-- ========== 服务端 ========== -->
     <section data-view="server" class="stack hide">
       <div class="card">
@@ -931,6 +1016,10 @@
   const $ = s => document.querySelector(s);
   const $$ = s => Array.from(document.querySelectorAll(s));
   const state = { cfg:{}, s:{}, devs:[] };
+  // 账号登录态要在任何 go()/refresh() 之前就存在（脚本顶部先声明，别放后面）
+  let acct = { logged_in:false, url:'', user:'', role:'', expires_at:0 };
+  let acctPaintedOnce = false;
+  const fmtTime = ts => ts ? new Date(ts*1000).toLocaleString('zh-CN', {hour12:false}) : '—';
   let sockOn=false, serveOn=false, rdOn=false, rdInputOn=false, lanOn=false, xferOn=true, clipOn=true;
   let rdBusy=false;
 
@@ -981,6 +1070,8 @@
     $('#swRd').className='sw'+(rdOn?' on':'');
     $('#swRdInput').className='sw'+(rdInputOn?' on':''); $('#swLan').className='sw'+(lanOn?' on':'');
     syncDetailSwitches(); paintDetail(s);
+    state.account = s.account || {};
+    paintAccount();
     $('#socksAddr').value = state.cfg.socks_addr || '127.0.0.1:1080';
     $('#setHub').value = state.cfg.hub || ''; $('#setToken').value = state.cfg.token || '';
     $('#setName').value = state.cfg.device_name || ''; $('#setUDP').value = state.cfg.udp_addr || ':43000';
@@ -1036,6 +1127,7 @@
     clip:['剪贴板','两边的纯文本直接对流'],
     lan:['内网','把家里的网络搬到手边'],
     link:['直连','不经过服务器，两点对打'],
+    account:['账号','登录、授权、会话，账号库在飞牛上'],
     server:['服务端','这台电脑也能当会合服务器'],
     diag:['体检','卡在哪一环，一条条看'],
     settings:['设置','连接、被控与手机访问']
@@ -1052,6 +1144,7 @@
     if(t==='link') loadLink();
     if(t==='server') loadLocalHub();
     if(t==='remote') api('/api/rd/info');
+    if(t==='account' && acct.logged_in){ loadGrantDevices(); loadSessions(); loadUsers(); }
   }
   $$('#nav button').forEach(b=> b.onclick = ()=>go(b.dataset.tab));
 
@@ -1524,12 +1617,8 @@
     await saveConfig({device_name: name});
   };
   $('#dvConnect').onclick = ()=> go('remote');
-  $('#acctBtn').onclick = ()=>{
-    alert('账号库已经装在飞牛应用包里（yunremote-account，SQLite）：注册登录、设备绑定码、\n' +
-          '按人按设备授权、审计日志都能用，接口在 NAS 的 :8090。\n\n' +
-          '客户端登录界面和「共享给我」这一列要等 3.1 把桌面端接上去，\n' +
-          '这一版先用识别码直连，不等账号也能用。');
-  };
+  $('#acctBtn').onclick = ()=> go('account');
+  $('#acctBtn').title = '账号：登录、设备授权、会话管理';
 
   function renderDevCol(){
     const ul = $('#devColList'); if(!ul) return;
@@ -1537,15 +1626,18 @@
     const segBtn = document.querySelector('#devSeg button.on');
     const seg = segBtn ? segBtn.dataset.seg : 'mine';
     const count = $('#devColCount'), title = $('#devColTitle');
+    const mineList = devCache.filter(d => d.mine !== false);
+    const sharedList = devCache.filter(d => d.mine === false);
+    const pool = seg === 'mine' ? mineList : sharedList;
     if(title) title.textContent = seg==='mine' ? '我的设备' : '共享给我';
-    if(count) count.textContent = seg==='mine' ? (devCache.length + ' 台') : '0 台';
-    if(seg === 'shared'){
-      ul.innerHTML = '<li><span class="dot"></span><div class="grow"><b>还没有共享的设备</b>' +
-        '<i>3.1 接上飞牛账号后，别人共享给你的机器会出现在这里</i></div></li>';
-      return;
-    }
-    let list = devCache.filter(d => !q || ((d.name||'').toLowerCase().includes(q)) || (d.id||'').includes(q));
+    if(count) count.textContent = pool.length + ' 台';
+    let list = pool.filter(d => !q || ((d.name||'').toLowerCase().includes(q)) || (d.id||'').includes(q));
     if(!list.length){
+      if(seg === 'shared'){
+        ul.innerHTML = '<li><span class="dot"></span><div class="grow"><b>还没有共享的设备</b>' +
+          '<i>别人在「账号 → 设备授权」里把这台机器的权限给你，就会出现在这里</i></div></li>';
+        return;
+      }
       ul.innerHTML = '<li><span class="dot"></span><div class="grow"><b>' +
         (devCache.length ? '没有匹配的设备' : '设备簿还是空的') +
         '</b><i>' + (devCache.length ? '换个关键词试试' : '点下面「添加设备」看怎么绑') + '</i></div></li>';
@@ -1578,6 +1670,17 @@
   }
 
   async function refreshDevCol(){
+    // 3.1：登录账号后，设备列用账号设备簿（我的 + 共享给我），没登录退回会合服务器的设备簿
+    const ar = await api('/api/account/devices');
+    if(ar && ar.ok && (ar.devices||[]).length){
+      devCache = ar.devices.map(d => ({
+        id: d.device_code, name: d.name, platform: d.platform,
+        last_seen: d.last_seen, perms: d.perms, mine: d.mine !== false
+      }));
+      devSelf = ar.my_code || '';
+      renderDevCol();
+      return;
+    }
     const r = await api('/api/devices');
     if(!r.ok){
       const ul = $('#devColList');
@@ -1599,6 +1702,190 @@
     alert('绑定新设备两种办法：\n\n' +
           '① 那台电脑装好本软件后，设备簿里会自动出现（同一会合服务器 + 同一令牌）；\n' +
           '② 用飞牛上的账号服务发 6 位绑定码（5 分钟一次性），客户端凭码认领，设备就挂到这个账号下。');
+  };
+
+  /* ---------- 账号（3.1）：登录、设备授权、会话、成员 ---------- */
+  /* acct / fmtTime 已在脚本顶部声明 */
+
+  function paintAccount(){
+    const a = state.account || {};
+    acct = a;
+    const on = !!a.logged_in;
+    if($('#acctURL')) $('#acctURL').value = a.url || '';
+    if($('#acctUserVal')) $('#acctUserVal').textContent = on ? (a.user||'—') : '未登录';
+    if($('#acctRoleVal')) $('#acctRoleVal').textContent = on ? (a.role==='admin'?'管理员':'普通账号') : '—';
+    if($('#acctExpVal')) $('#acctExpVal').textContent = on ? fmtTime(a.expires_at) : '—';
+    if($('#acctName')) $('#acctName').textContent = on ? (a.user||'账号') : ((state.cfg&&state.cfg.device_name)||'本机');
+    if($('#acctAv')) $('#acctAv').textContent = ((on ? (a.user||'账') : ((state.cfg&&state.cfg.device_name)||'本')).slice(0,1));
+    if($('#acctNote')) $('#acctNote').textContent = on ? ((a.role==='admin'?'管理员':'普通账号') + ' · 已登录') : '未登录 · 去「账号」登录';
+    if($('#acctLoginNote')) $('#acctLoginNote').textContent = on
+      ? '已登录。换账号要先退出。'
+      : '库里还没有账号时点「建第一个管理员」，建出来的就是管理员。';
+    if($('#btnAcctLogout')) $('#btnAcctLogout').disabled = !on;
+    if($('#btnAcctClaim')) $('#btnAcctClaim').disabled = !on;
+    if($('#btnPwChange')) $('#btnPwChange').disabled = !on;
+    if(on) loadGrantDevices();
+    // 登录后第一次进来自动把「会话 / 成员 / 设备」都拉一遍，不用手点刷新
+    if(on && !acctPaintedOnce){
+      acctPaintedOnce = true;
+      loadSessions(); loadUsers();
+    }
+    if(!on) acctPaintedOnce = false;
+  }
+
+  async function loadGrantDevices(){
+    const sel = $('#grantDev'); if(!sel) return;
+    const r = await api('/api/account/devices');
+    if(!r || !r.ok){ sel.innerHTML = '<option value="">（读不到设备：' + ((r&&r.error)||'') + '）</option>'; return; }
+    const list = r.devices || [];
+    const keep = sel.value;
+    sel.innerHTML = '<option value="">选择设备…</option>' + list.map(d =>
+      '<option value="' + d.id + '">' + (d.name||d.device_code) + (d.mine?' · 我的':' · 共享') + '</option>').join('');
+    if(keep) sel.value = keep;
+  }
+
+  async function loadGrants(){
+    const sel = $('#grantDev'), box = $('#grantList');
+    if(!sel || !box) return;
+    const id = sel.value;
+    if(!id){ box.innerHTML = '<span class="muted">先在上面选一台设备。</span>'; return; }
+    box.innerHTML = '正在读取…';
+    const r = await api('/api/account/devices/' + id + '/grants');
+    if(!r.ok){ box.innerHTML = '<span class="muted">' + (r.error||'读取失败') + '</span>'; return; }
+    const list = r.grants || [];
+    if(!list.length){ box.innerHTML = '<span class="muted">这台设备还没有授权给别人。</span>'; return; }
+    box.innerHTML = list.map(g => {
+      const exp = g.expires_at ? ('到期 ' + fmtTime(g.expires_at)) : '永久';
+      return '<div class="row" style="margin:6px 0"><b style="min-width:120px">' + g.username + '</b>' +
+        '<span class="mono" style="min-width:170px">' + (g.perms||'') + '</span>' +
+        '<span class="muted" style="min-width:150px">' + exp + '</span>' +
+        '<button class="ghost" data-revoke="' + g.id + '">撤销</button></div>';
+    }).join('');
+    box.querySelectorAll('[data-revoke]').forEach(b => b.onclick = async ()=>{
+      const d = await api('/api/account/grants/' + b.dataset.revoke, {method:'DELETE'});
+      if(!d.ok){ alert(d.error||'撤销失败'); return; }
+      loadGrants();
+    });
+  }
+
+  async function loadSessions(){
+    const box = $('#sessList'); if(!box) return;
+    box.innerHTML = '正在读取…';
+    const r = await api('/api/account/sessions');
+    if(!r.ok){ box.innerHTML = '<span class="muted">' + (r.error||'读取失败') + '</span>'; return; }
+    const list = r.sessions || [];
+    if(!list.length){ box.innerHTML = '<span class="muted">没有有效会话。</span>'; return; }
+    box.innerHTML = list.map(s => '<div class="row" style="margin:6px 0"><b style="min-width:180px">' +
+      (s.client||'未知客户端') + (s.current?' · 当前':'') + '</b>' +
+      '<span class="muted" style="min-width:170px">' + fmtTime(s.created_at) + '</span>' +
+      '<span class="muted" style="min-width:150px">到期 ' + fmtTime(s.expires_at) + '</span>' +
+      (s.current ? '' : '<button class="ghost" data-kill="' + s.id + '">踢下线</button>') + '</div>').join('');
+    box.querySelectorAll('[data-kill]').forEach(b => b.onclick = async ()=>{
+      const d = await api('/api/account/sessions/' + b.dataset.kill, {method:'DELETE'});
+      if(!d.ok){ alert(d.error||'操作失败'); return; }
+      loadSessions();
+    });
+  }
+
+  async function loadUsers(){
+    const box = $('#userList'); if(!box) return;
+    box.innerHTML = '正在读取…';
+    const r = await api('/api/account/users');
+    if(!r.ok){ box.innerHTML = '<span class="muted">' + (r.error||'读取失败（只有管理员能看）') + '</span>'; return; }
+    const list = r.users || [];
+    box.innerHTML = list.map(u => '<div class="row" style="margin:6px 0"><b style="min-width:140px">' + u.username + '</b>' +
+      '<span class="muted" style="min-width:90px">' + (u.role==='admin'?'管理员':'普通') + '</span>' +
+      '<span class="muted" style="min-width:80px">' + (u.status==='active'?'启用':'停用') + '</span>' +
+      '<button class="ghost" data-toggle="' + u.id + '" data-status="' + u.status + '">' +
+      (u.status==='active'?'停用':'启用') + '</button>' +
+      '<button class="ghost" data-reset="' + u.id + '">重置口令</button></div>').join('');
+    box.querySelectorAll('[data-toggle]').forEach(b => b.onclick = async ()=>{
+      const next = b.dataset.status === 'active' ? 'disabled' : 'active';
+      const d = await api('/api/account/users/' + b.dataset.toggle, {method:'PATCH', body:JSON.stringify({status:next})});
+      if(!d.ok){ alert(d.error||'操作失败'); return; }
+      loadUsers();
+    });
+    box.querySelectorAll('[data-reset]').forEach(b => b.onclick = async ()=>{
+      const pw = window.prompt('给这个账号设一个新口令（至少 8 位）');
+      if(!pw) return;
+      const d = await api('/api/account/users/' + b.dataset.reset, {method:'PATCH', body:JSON.stringify({password:pw})});
+      if(!d.ok){ alert(d.error||'重置失败'); return; }
+      alert('口令已重置，该账号所有会话已失效。');
+    });
+  }
+
+  const acctNote = (msg) => { const n = $('#acctLoginNote'); if(n) n.textContent = msg; };
+
+  if($('#btnAcctSaveURL')) $('#btnAcctSaveURL').onclick = async ()=>{
+    const url = ($('#acctURL').value||'').trim();
+    const r = await api('/api/account/settings', {method:'POST', body:JSON.stringify({url})});
+    acctNote(r.ok ? ('地址已保存：' + r.url) : (r.error||'保存失败'));
+    refresh();
+  };
+  if($('#btnAcctLogin')) $('#btnAcctLogin').onclick = async ()=>{
+    const body = { url:($('#acctURL').value||'').trim(), username:($('#acctUserIn').value||'').trim(), password:$('#acctPassIn').value||'' };
+    if(!body.username || !body.password){ acctNote('账号和口令都要填。'); return; }
+    acctNote('正在登录…');
+    const r = await api('/api/account/login', {method:'POST', body:JSON.stringify(body)});
+    if(!r.ok){ acctNote(r.error||'登录失败'); return; }
+    acctNote('已登录：' + r.user); $('#acctPassIn').value = '';
+    refresh(); refreshDevCol();
+  };
+  if($('#btnAcctRegister')) $('#btnAcctRegister').onclick = async ()=>{
+    const body = { url:($('#acctURL').value||'').trim(), username:($('#acctUserIn').value||'').trim(), password:$('#acctPassIn').value||'' };
+    if(!body.username || !body.password){ acctNote('账号和口令都要填。'); return; }
+    acctNote('正在创建…');
+    const r = await api('/api/account/register', {method:'POST', body:JSON.stringify(body)});
+    acctNote(r.ok ? ('已创建管理员并登录：' + r.user) : (r.error||'创建失败'));
+    if(r.ok){ $('#acctPassIn').value = ''; refresh(); refreshDevCol(); }
+  };
+  if($('#btnAcctLogout')) $('#btnAcctLogout').onclick = async ()=>{
+    const r = await api('/api/account/logout', {method:'POST', body:'{}'});
+    acctNote(r.ok ? '已退出登录。' : (r.error||'退出失败'));
+    refresh(); refreshDevCol();
+  };
+  if($('#btnAcctClaim')) $('#btnAcctClaim').onclick = async ()=>{
+    if(!acct.logged_in){ acctNote('先登录再绑。'); return; }
+    const r = await api('/api/account/claim', {method:'POST', body:'{}'});
+    acctNote(r.ok ? '本机已绑到账号，设备列里能看到它了。' : (r.error||'绑定失败'));
+    refreshDevCol(); loadGrantDevices();
+  };
+  if($('#btnPwChange')) $('#btnPwChange').onclick = async ()=>{
+    const oldPW = $('#pwOld').value||'', newPW = $('#pwNew').value||'';
+    if(!oldPW || !newPW){ $('#pwNote').textContent = '原口令和新口令都要填。'; return; }
+    const r = await api('/api/account/password', {method:'POST', body:JSON.stringify({old:oldPW, new:newPW})});
+    $('#pwNote').textContent = r.ok ? '已改，其它设备上的登录失效了。' : (r.error||'改密失败');
+    if(r.ok){ $('#pwOld').value=''; $('#pwNew').value=''; }
+  };
+  if($('#btnGrantReload')) $('#btnGrantReload').onclick = loadGrants;
+  if($('#grantDev')) $('#grantDev').onchange = loadGrants;
+  if($('#btnGrantAdd')) $('#btnGrantAdd').onclick = async ()=>{
+    const id = $('#grantDev').value;
+    if(!id){ alert('先在左边选一台设备。'); return; }
+    const body = {
+      username:($('#grantUser').value||'').trim(),
+      perms:$('#grantPerms').value,
+      days:parseInt($('#grantDays').value||'0',10)||0
+    };
+    if(!body.username){ alert('要填给哪个账号。'); return; }
+    const r = await api('/api/account/devices/' + id + '/grants', {method:'POST', body:JSON.stringify(body)});
+    if(!r.ok){ alert(r.error||'授权失败'); return; }
+    $('#grantUser').value = '';
+    loadGrants(); refreshDevCol();
+  };
+  if($('#btnSessReload')) $('#btnSessReload').onclick = loadSessions;
+  if($('#btnUsersReload')) $('#btnUsersReload').onclick = loadUsers;
+  if($('#btnUserAdd')) $('#btnUserAdd').onclick = async ()=>{
+    const body = {
+      username:($('#newUserName').value||'').trim(),
+      password:$('#newUserPass').value||'',
+      role:$('#newUserRole').value
+    };
+    if(!body.username || !body.password){ alert('账号和口令都要填。'); return; }
+    const r = await api('/api/account/users', {method:'POST', body:JSON.stringify(body)});
+    if(!r.ok){ alert(r.error||'创建失败'); return; }
+    $('#newUserName').value=''; $('#newUserPass').value='';
+    loadUsers();
   };
 
   (function themeInit(){

@@ -77,6 +77,8 @@ func (a *App) Start(ctx context.Context) {
 			a.logf("登记到设备簿失败：%v", err)
 		}
 	}()
+	// 3.1：已登录账号时定期报在线，设备列表里的绿点靠它
+	go a.accountHeartbeat(ctx)
 }
 
 func (a *App) applyServe(ctx context.Context, cfg core.Config, on bool) {
@@ -190,6 +192,16 @@ func (a *App) Routes() http.Handler {
 		in.DeviceName = strings.TrimSpace(in.DeviceName)
 		a.mu.Lock()
 		prev := a.cfg
+		a.mu.Unlock()
+		// 账号登录态只由 /api/account/* 管，保存设置不能把令牌冲掉
+		in.AccountToken = prev.AccountToken
+		in.AccountUser = prev.AccountUser
+		in.AccountRole = prev.AccountRole
+		in.AccountExp = prev.AccountExp
+		if strings.TrimSpace(in.AccountURL) == "" {
+			in.AccountURL = prev.AccountURL
+		}
+		a.mu.Lock()
 		a.cfg = in
 		a.mu.Unlock()
 		if err := in.Save(); err != nil {
@@ -326,6 +338,7 @@ func (a *App) Routes() http.Handler {
 	}))
 
 	a.registerRD(mux)
+	a.registerAccount(mux)
 	a.registerXfer(mux)
 	a.registerClip(mux)
 	a.registerLink(mux)
@@ -438,12 +451,19 @@ func (a *App) writeState(w http.ResponseWriter) {
 	if len(logs) > 120 {
 		logs = logs[len(logs)-120:]
 	}
+	// 令牌不进界面：只说「有没有登录」，界面要操作就走 /api/account/*
+	acctSet := cfg.AccountToken != ""
+	cfg.AccountToken = ""
 	writeJSON(w, 200, map[string]any{
 		"version":    core.Version,
 		"code":       dev.Code,
 		"public_key": dev.PublicKey,
 		"platform":   runtime.GOOS,
 		"config":     cfg,
+		"account": map[string]any{
+			"url": cfg.AccountURL, "user": cfg.AccountUser, "role": cfg.AccountRole,
+			"expires_at": cfg.AccountExp, "logged_in": acctSet,
+		},
 		"serve_on":   serveOn,
 		"socks_on":   socksOn,
 		"kind":       kind,

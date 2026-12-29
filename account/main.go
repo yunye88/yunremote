@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "3.0.0"
+const version = "3.1.0"
 
 func main() {
 	listen := flag.String("listen", ":8090", "监听地址，默认 :8090（局域网可达）")

@@ -35,10 +35,11 @@ const (
 
 // Hello 主控端在第一行发的参数。
 type Hello struct {
-	Width   int `json:"w"`       // 期望画面宽度，0 = 原尺寸
-	Quality int `json:"q"`       // JPEG 质量 30~90
-	FPS     int `json:"fps"`     // 目标帧率 1~30
-	Monitor int `json:"mon,omitempty"` // 看第几块屏（0 起），默认主屏
+	Width   int  `json:"w"`           // 期望画面宽度，0 = 原尺寸
+	Quality int  `json:"q"`           // JPEG 质量 30~90
+	FPS     int  `json:"fps"`         // 目标帧率 1~30
+	Adapt   bool `json:"adapt"`       // 3.1：允许被控端按实际链路自动降档（质量/分辨率/帧率）
+	Monitor int  `json:"mon,omitempty"` // 看第几块屏（0 起），默认主屏
 }
 
 func (h *Hello) normalize() {
@@ -98,6 +99,7 @@ func logf(log func(string, ...any), format string, args ...any) {
 }
 
 // serveScreen 被控端：按对方要求的尺寸与帧率持续推帧。
+// 3.1：开了 Adapt 之后按实际耗时自动降档，链路慢时先降质量、再降分辨率，恢复后逐级升回去。
 func serveScreen(st io.ReadWriteCloser, log func(string, ...any)) {
 	defer st.Close()
 	br := bufio.NewReaderSize(st, 4096)
@@ -110,21 +112,27 @@ func serveScreen(st io.ReadWriteCloser, log func(string, ...any)) {
 	h.normalize()
 	logf(log, "远控：对方开始看画面（%d 宽 / %d 质量 / %d 帧 / 第 %d 块屏）", h.Width, h.Quality, h.FPS, h.Monitor+1)
 
+	// 码率阶梯：0=原设置，1=质量-20，2=质量-20 且宽度 80%，3=质量-25 且宽度 62%（最省）。
+	// 升档比降档慢，避免在临界点来回跳。
+	ladder := newLadder(h)
 	interval := time.Second / time.Duration(h.FPS)
 	tk := time.NewTicker(interval)
 	defer tk.Stop()
+
 	var sent, bytes int64
 	start := time.Now()
 	for {
-		img, err := grabScreen(h.Monitor)
-		if err != nil {
-			logf(log, "远控：截屏失败 %v", err)
+		begin := time.Now()
+		img, grabErr := grabScreen(h.Monitor)
+		if grabErr != nil {
+			logf(log, "远控：截屏失败 %v", grabErr)
 			return
 		}
-		frame := scale(img, h.Width)
-		jpg, err := encodeJPEG(frame, h.Quality)
-		if err != nil {
-			logf(log, "远控：编码失败 %v", err)
+		level := ladder.current()
+		frame := scale(img, level.Width)
+		jpg, encErr := encodeJPEG(frame, level.Quality)
+		if encErr != nil {
+			logf(log, "远控：编码失败 %v", encErr)
 			return
 		}
 		var lenbuf [4]byte
@@ -137,12 +145,90 @@ func serveScreen(st io.ReadWriteCloser, log func(string, ...any)) {
 		}
 		sent++
 		bytes += int64(len(jpg))
+
+		// 这一帧「抓+压+发」花了多少，和允许的间隔比
+		spent := time.Since(begin)
+		if h.Adapt {
+			if lv, changed, why := ladder.observe(spent, interval); changed {
+				interval = time.Second / time.Duration(lv.FPS)
+				tk.Reset(interval)
+				logf(log, "远控：链路%s，降到第 %d 档（%d 宽 / 质量 %d / %d 帧，%s）",
+					why, lv.Index+1, lv.Width, lv.Quality, lv.FPS, spent.Round(time.Millisecond))
+			}
+		}
 		<-tk.C
 	}
 	el := time.Since(start).Seconds()
 	if el > 0 {
 		logf(log, "远控：画面结束，共 %d 帧 / %.1f MB / 平均 %.1f 帧每秒", sent, float64(bytes)/1048576, float64(sent)/el)
 	}
+}
+
+// Level 一档画质。
+type Level struct {
+	Index   int
+	Width   int
+	Quality int
+	FPS     int
+}
+
+// ladder 码率阶梯：按单帧耗时升/降档。
+type ladder struct {
+	h        Hello
+	levels   []Level
+	idx      int
+	slowRuns int
+	fastRuns int
+}
+
+func newLadder(h Hello) *ladder {
+	w := h.Width
+	base := h.Quality
+	lv := []Level{
+		{Index: 0, Width: w, Quality: base, FPS: h.FPS},
+		{Index: 1, Width: w, Quality: clampInt(base-20, 30, 90), FPS: clampInt(h.FPS, 5, 15)},
+		{Index: 2, Width: int(float64(w) * 0.8), Quality: clampInt(base-20, 28, 85), FPS: clampInt(h.FPS-2, 5, 12)},
+		{Index: 3, Width: int(float64(w) * 0.62), Quality: clampInt(base-25, 25, 80), FPS: clampInt(h.FPS-4, 4, 10)},
+	}
+	return &ladder{h: h, levels: lv}
+}
+
+func (l *ladder) current() Level { return l.levels[l.idx] }
+
+// observe 用一帧的耗时决定要不要换档；返回新档与是否变化。
+func (l *ladder) observe(spent, interval time.Duration) (Level, bool, string) {
+	if spent > interval*13/10 { // 明显跟不上：连续 3 帧降一档
+		l.slowRuns++
+		l.fastRuns = 0
+		if l.slowRuns >= 3 && l.idx < len(l.levels)-1 {
+			l.idx++
+			l.slowRuns = 0
+			return l.current(), true, "跟不上"
+		}
+		return l.current(), false, ""
+	}
+	if spent < interval/2 { // 余量一大截：连续 45 帧才升一档
+		l.fastRuns++
+		l.slowRuns = 0
+		if l.fastRuns >= 45 && l.idx > 0 {
+			l.idx--
+			l.fastRuns = 0
+			return l.current(), true, "有余量"
+		}
+		return l.current(), false, ""
+	}
+	l.slowRuns, l.fastRuns = 0, 0
+	return l.current(), false, ""
+}
+
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 // serveInput 被控端：收事件并注入。

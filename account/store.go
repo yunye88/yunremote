@@ -50,11 +50,12 @@ type Device struct {
 
 // Grant 一条授权。
 type Grant struct {
-	ID       int64  `json:"id"`
-	DeviceID int64  `json:"device_id"`
-	UserID   int64  `json:"user_id"`
-	Username string `json:"username"`
-	Perms    string `json:"perms"`
+	ID        int64  `json:"id"`
+	DeviceID  int64  `json:"device_id"`
+	UserID    int64  `json:"user_id"`
+	Username  string `json:"username"`
+	Perms     string `json:"perms"`
+	ExpiresAt int64  `json:"expires_at,omitempty"` // 0=永久
 }
 
 // AuditEntry 一条审计。
@@ -86,7 +87,56 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("建库失败: %w", err)
 	}
-	return &Store{db: db}, nil
+	st := &Store{db: db}
+	if err := st.migrate(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("升级库结构失败: %w", err)
+	}
+	return st, nil
+}
+
+// migrate 把 v1 的老库（3.0 建的）补到 v2：
+// 补 password_changed_at / last_ip / expires_at / client 四个字段。
+// 新库在第 5 行 schema.sql 里已经带上了这些列，ALTER 会被 hasColumn 跳过。
+func (s *Store) migrate() error {
+	cols := []struct{ table, col, ddl string }{
+		{"users", "password_changed_at", "ALTER TABLE users ADD COLUMN password_changed_at INTEGER NOT NULL DEFAULT 0"},
+		{"devices", "last_ip", "ALTER TABLE devices ADD COLUMN last_ip TEXT NOT NULL DEFAULT ''"},
+		{"grants", "expires_at", "ALTER TABLE grants ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0"},
+		{"sessions", "client", "ALTER TABLE sessions ADD COLUMN client TEXT NOT NULL DEFAULT ''"},
+	}
+	for _, c := range cols {
+		ok, err := s.hasColumn(c.table, c.col)
+		if err != nil {
+			return err
+		}
+		if ok {
+			continue
+		}
+		if _, err := s.db.Exec(c.ddl); err != nil {
+			return fmt.Errorf("%s.%s: %w", c.table, c.col, err)
+		}
+	}
+	_, err := s.db.Exec(`UPDATE schema_version SET version = 2 WHERE version < 2`)
+	return err
+}
+
+func (s *Store) hasColumn(table, col string) (bool, error) {
+	rows, err := s.db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return false, err
+		}
+		if name == col {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // Close 关闭库。
@@ -182,14 +232,19 @@ func (s *Store) SetUserStatus(id int64, status string) error {
 
 // CreateSession 记一条会话，返回会话 id；令牌明文不进库。
 func (s *Store) CreateSession(tokenHash string, userID, deviceID int64, ttl time.Duration) (int64, int64, error) {
+	return s.CreateSessionFor(tokenHash, userID, deviceID, ttl, "")
+}
+
+// CreateSessionFor 带客户端标识的会话（界面里显示「哪台机器登录的」）。
+func (s *Store) CreateSessionFor(tokenHash string, userID, deviceID int64, ttl time.Duration, client string) (int64, int64, error) {
 	t := now()
 	exp := t + int64(ttl.Seconds())
 	var dev any
 	if deviceID > 0 {
 		dev = deviceID
 	}
-	res, err := s.db.Exec(`INSERT INTO sessions(token_hash, user_id, device_id, created_at, expires_at)
-		VALUES(?,?,?,?,?)`, tokenHash, userID, dev, t, exp)
+	res, err := s.db.Exec(`INSERT INTO sessions(token_hash, user_id, device_id, created_at, expires_at, client)
+		VALUES(?,?,?,?,?,?)`, tokenHash, userID, dev, t, exp, client)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -285,6 +340,7 @@ func (s *Store) DeviceByID(id int64) (*Device, error) {
 }
 
 // ListDevicesForUser 我名下的 + 别人授权给我的，带权限。
+// 过期授权（expires_at 非 0 且已过）自动排除。
 func (s *Store) ListDevicesForUser(userID int64) ([]Device, error) {
 	rows, err := s.db.Query(`
 		SELECT id, device_code, name, platform, pubkey, owner_id, last_seen, perms FROM (
@@ -295,7 +351,8 @@ func (s *Store) ListDevicesForUser(userID int64) ([]Device, error) {
 			SELECT d.id, d.device_code, d.name, d.platform, d.pubkey, d.owner_id, d.last_seen, g.perms
 			FROM devices d JOIN grants g ON g.device_id = d.id
 			WHERE g.user_id = ? AND d.owner_id <> ?
-		) ORDER BY last_seen DESC, name`, userID, userID, userID)
+			  AND (g.expires_at = 0 OR g.expires_at > ?)
+		) ORDER BY last_seen DESC, name`, userID, userID, userID, now())
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +461,7 @@ func (s *Store) UpsertGrant(deviceID, userID int64, perms string) (*Grant, error
 
 // ListGrants 某台设备的授权名单。
 func (s *Store) ListGrants(deviceID int64) ([]Grant, error) {
-	rows, err := s.db.Query(`SELECT g.id, g.device_id, g.user_id, u.username, g.perms
+	rows, err := s.db.Query(`SELECT g.id, g.device_id, g.user_id, u.username, g.perms, g.expires_at
 		FROM grants g JOIN users u ON u.id = g.user_id
 		WHERE g.device_id = ? ORDER BY g.id`, deviceID)
 	if err != nil {
@@ -414,7 +471,7 @@ func (s *Store) ListGrants(deviceID int64) ([]Grant, error) {
 	out := []Grant{}
 	for rows.Next() {
 		var g Grant
-		if err := rows.Scan(&g.ID, &g.DeviceID, &g.UserID, &g.Username, &g.Perms); err != nil {
+		if err := rows.Scan(&g.ID, &g.DeviceID, &g.UserID, &g.Username, &g.Perms, &g.ExpiresAt); err != nil {
 			return nil, err
 		}
 		out = append(out, g)
@@ -443,6 +500,160 @@ func (s *Store) DeleteGrant(id int64) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ---------- 3.1 新增：改密 / 会话管理 / 连接授权 / 心跳 / 统计 ----------
+
+// SetUserPassword 改口令：写新哈希与改动时间，并吊销除当前令牌外的所有会话。
+// keepTokenHash 传当前会话的哈希（空表示全部吊销，比如管理员重置别人）。
+func (s *Store) SetUserPassword(userID int64, hash, keepTokenHash string) error {
+	t := now()
+	res, err := s.db.Exec(`UPDATE users SET password_hash = ?, password_changed_at = ?, updated_at = ? WHERE id = ?`,
+		hash, t, t, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if keepTokenHash == "" {
+		_, err = s.db.Exec(`UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, t, userID)
+	} else {
+		_, err = s.db.Exec(`UPDATE sessions SET revoked_at = ?
+			WHERE user_id = ? AND revoked_at IS NULL AND token_hash <> ?`, t, userID, keepTokenHash)
+	}
+	return err
+}
+
+// Session 一条登录会话（不含令牌明文，只有哈希的前 8 位给人看）。
+type Session struct {
+	ID        int64  `json:"id"`
+	UserID    int64  `json:"user_id"`
+	DeviceID  int64  `json:"device_id,omitempty"`
+	Client    string `json:"client"`
+	IP        string `json:"ip"`
+	CreatedAt int64  `json:"created_at"`
+	ExpiresAt int64  `json:"expires_at"`
+	Current   bool   `json:"current"`
+}
+
+// ListSessions 某账号的有效会话；currentHash 用来标出「当前这条」。
+func (s *Store) ListSessions(userID int64, currentHash string) ([]Session, error) {
+	rows, err := s.db.Query(`SELECT id, user_id, COALESCE(device_id, 0), client, created_at, expires_at, token_hash
+		FROM sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+		ORDER BY id DESC`, userID, now())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Session{}
+	for rows.Next() {
+		var x Session
+		var hash string
+		if err := rows.Scan(&x.ID, &x.UserID, &x.DeviceID, &x.Client, &x.CreatedAt, &x.ExpiresAt, &hash); err != nil {
+			return nil, err
+		}
+		x.Current = currentHash != "" && hash == currentHash
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// RevokeSessionByID 吊销自己名下的某条会话。
+func (s *Store) RevokeSessionByID(userID, id int64) error {
+	res, err := s.db.Exec(`UPDATE sessions SET revoked_at = ?
+		WHERE id = ? AND user_id = ? AND revoked_at IS NULL`, now(), id, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Heartbeat 设备上报在线：更新 last_seen 与来源 IP。
+func (s *Store) Heartbeat(code, ip string) error {
+	res, err := s.db.Exec(`UPDATE devices SET last_seen = ?, last_ip = ? WHERE device_code = ?`, now(), ip, code)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Authz 判断账号对某台设备（按识别码）能做什么：返回权限集合与是否允许。
+// 所有者拿全量；被授权的按 grants.perms；管理员视同全量。
+func (s *Store) Authz(u *User, code string) (string, bool, error) {
+	d, err := s.DeviceByCode(code)
+	if err != nil {
+		return "", false, err
+	}
+	if d.OwnerID == u.ID || u.Role == "admin" {
+		return "view control file shell", true, nil
+	}
+	var perms string
+	err = s.db.QueryRow(`SELECT perms FROM grants
+		WHERE device_id = ? AND user_id = ? AND (expires_at = 0 OR expires_at > ?)`,
+		d.ID, u.ID, now()).Scan(&perms)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return perms, true, nil
+}
+
+// UpsertGrantExp 带有效期的授权；expires 为 0 表示永久。
+func (s *Store) UpsertGrantExp(deviceID, userID int64, perms string, expires int64) (*Grant, error) {
+	t := now()
+	_, err := s.db.Exec(`INSERT INTO grants(device_id, user_id, perms, created_at, expires_at)
+		VALUES(?,?,?,?,?)
+		ON CONFLICT(device_id, user_id) DO UPDATE SET perms = excluded.perms, expires_at = excluded.expires_at`,
+		deviceID, userID, perms, t, expires)
+	if err != nil {
+		return nil, err
+	}
+	var g Grant
+	err = s.db.QueryRow(`SELECT g.id, g.device_id, g.user_id, u.username, g.perms, g.expires_at
+		FROM grants g JOIN users u ON u.id = g.user_id
+		WHERE g.device_id = ? AND g.user_id = ?`, deviceID, userID).
+		Scan(&g.ID, &g.DeviceID, &g.UserID, &g.Username, &g.Perms, &g.ExpiresAt)
+	return &g, err
+}
+
+// Stats 运维看一眼的总量（管理员页用）。
+func (s *Store) Stats() (map[string]int64, error) {
+	out := map[string]int64{}
+	pairs := []struct {
+		key string
+		sql string
+	}{
+		{"users", `SELECT COUNT(*) FROM users`},
+		{"users_active", `SELECT COUNT(*) FROM users WHERE status='active'`},
+		{"devices", `SELECT COUNT(*) FROM devices`},
+		{"devices_online", `SELECT COUNT(*) FROM devices WHERE last_seen > ?`},
+		{"grants", `SELECT COUNT(*) FROM grants WHERE expires_at = 0 OR expires_at > ?`},
+		{"sessions", `SELECT COUNT(*) FROM sessions WHERE revoked_at IS NULL AND expires_at > ?`},
+		{"audit", `SELECT COUNT(*) FROM audit_log`},
+	}
+	for _, p := range pairs {
+		var n int64
+		var err error
+		if strings.Contains(p.sql, "?") {
+			err = s.db.QueryRow(p.sql, now()-600).Scan(&n)
+		} else {
+			err = s.db.QueryRow(p.sql).Scan(&n)
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[p.key] = n
+	}
+	return out, nil
 }
 
 // ---------- 审计 ----------

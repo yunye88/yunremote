@@ -315,6 +315,157 @@ func call(t *testing.T, srv *httptest.Server, method, path, token string, body a
 	return resp.StatusCode, out
 }
 
+// TestAccess31 走一遍 3.1 新增的四件事：连接前授权判定、设备心跳、改密踢会话、会话与统计。
+func TestAccess31(t *testing.T) {
+	st := openTestStore(t)
+	defer st.Close()
+	srv := httptest.NewServer(NewServer(st, "3.1.0-test").Handler())
+	defer srv.Close()
+
+	var reg authResp
+	if code, body := call(t, srv, "POST", "/api/register", "", map[string]string{
+		"username": "boss", "password": "bosspass123",
+	}); code != 201 {
+		t.Fatalf("注册 = %d %v", code, body)
+	} else {
+		mustUnmarshal(t, body, &reg)
+	}
+
+	var bind struct {
+		Code string `json:"code"`
+	}
+	if code, body := call(t, srv, "POST", "/api/devices/bind-code", reg.Token, nil); code != 200 {
+		t.Fatalf("绑定码 = %d %v", code, body)
+	} else {
+		mustUnmarshal(t, body, &bind)
+	}
+	if code, body := call(t, srv, "POST", "/api/devices/claim", "", map[string]string{
+		"code": bind.Code, "device_code": "2026122901", "name": "工位机",
+	}); code != 200 {
+		t.Fatalf("认领 = %d %v", code, body)
+	}
+
+	var mine struct {
+		Devices []Device `json:"devices"`
+	}
+	if code, body := call(t, srv, "GET", "/api/devices", reg.Token, nil); code != 200 {
+		t.Fatalf("设备列表 = %d %v", code, body)
+	} else {
+		mustUnmarshal(t, body, &mine)
+	}
+	if len(mine.Devices) != 1 {
+		t.Fatalf("应有 1 台设备，得到 %d", len(mine.Devices))
+	}
+	devID := mine.Devices[0].ID
+	devPath := "/api/devices/" + itoa(devID)
+
+	// 所有者：control 允许
+	if code, body := call(t, srv, "POST", devPath+"/authz", reg.Token, map[string]string{"perm": "control"}); code != 200 {
+		t.Fatalf("authz = %d %v", code, body)
+	} else if body["allow"] != true {
+		t.Fatalf("所有者应允许控制，得到 %v", body)
+	}
+
+	// 心跳：更新 last_seen
+	if code, body := call(t, srv, "POST", "/api/devices/heartbeat", reg.Token, map[string]string{
+		"device_code": "2026122901",
+	}); code != 200 {
+		t.Fatalf("心跳 = %d %v", code, body)
+	}
+
+	// 建受限账号：只给 view，7 天后过期
+	call(t, srv, "POST", "/api/users", reg.Token, map[string]string{"username": "guest2", "password": "guestpass123"})
+	if code, body := call(t, srv, "POST", devPath+"/grants", reg.Token, map[string]any{
+		"username": "guest2", "perms": "view", "days": 7,
+	}); code != 200 {
+		t.Fatalf("授权 = %d %v", code, body)
+	}
+
+	var guest authResp
+	if code, body := call(t, srv, "POST", "/api/login", "", map[string]string{
+		"username": "guest2", "password": "guestpass123",
+	}); code != 200 {
+		t.Fatalf("guest2 登录 = %d %v", code, body)
+	} else {
+		mustUnmarshal(t, body, &guest)
+	}
+	if code, body := call(t, srv, "POST", devPath+"/authz", guest.Token, map[string]string{"perm": "control"}); code != 200 {
+		t.Fatalf("guest2 authz = %d %v", code, body)
+	} else if body["allow"] != false || body["perms"] != "view" {
+		t.Fatalf("只授 view 时 control 应被拒，得到 %v", body)
+	}
+
+	// 会话列表：1 条且标当前
+	var sess struct {
+		Sessions []Session `json:"sessions"`
+	}
+	if code, body := call(t, srv, "GET", "/api/sessions", guest.Token, nil); code != 200 {
+		t.Fatalf("会话列表 = %d %v", code, body)
+	} else {
+		mustUnmarshal(t, body, &sess)
+	}
+	if len(sess.Sessions) != 1 || !sess.Sessions[0].Current {
+		t.Fatalf("应有 1 条当前会话，得到 %+v", sess.Sessions)
+	}
+
+	// 改密：旧口令错 → 401；正确 → 200，随后旧令牌失效
+	if code, _ := call(t, srv, "POST", "/api/password", guest.Token, map[string]string{
+		"old": "wrong-old", "new": "newpass12345",
+	}); code != 401 {
+		t.Fatalf("旧口令错应为 401，得到 %d", code)
+	}
+	if code, body := call(t, srv, "POST", "/api/password", guest.Token, map[string]string{
+		"old": "guestpass123", "new": "newpass12345",
+	}); code != 200 {
+		t.Fatalf("改密 = %d %v", code, body)
+	}
+	if code, _ := call(t, srv, "GET", "/api/me", guest.Token, nil); code != 200 {
+		t.Fatalf("改密时当前会话应保留，得到 %d", code)
+	}
+
+	var relog authResp
+	if code, body := call(t, srv, "POST", "/api/login", "", map[string]string{
+		"username": "guest2", "password": "newpass12345",
+	}); code != 200 {
+		t.Fatalf("新口令登录 = %d %v", code, body)
+	} else {
+		mustUnmarshal(t, body, &relog)
+	}
+	// 第二条会话出现；吊销它
+	var two struct {
+		Sessions []Session `json:"sessions"`
+	}
+	mustUnmarshal(t, mustBody(t, srv, "GET", "/api/sessions", relog.Token), &two)
+	if len(two.Sessions) < 2 {
+		t.Fatalf("应有 2 条会话，得到 %+v", two.Sessions)
+	}
+	var other int64
+	for _, s := range two.Sessions {
+		if !s.Current {
+			other = s.ID
+		}
+	}
+	if code, body := call(t, srv, "DELETE", "/api/sessions/"+itoa(other), relog.Token, nil); code != 200 {
+		t.Fatalf("吊销会话 = %d %v", code, body)
+	}
+
+	// 管理员统计
+	if code, body := call(t, srv, "GET", "/api/stats", reg.Token, nil); code != 200 {
+		t.Fatalf("统计 = %d %v", code, body)
+	} else if body["stats"] == nil {
+		t.Fatalf("统计为空: %v", body)
+	}
+}
+
+func mustBody(t *testing.T, srv *httptest.Server, method, path, token string) map[string]any {
+	t.Helper()
+	code, body := call(t, srv, method, path, token, nil)
+	if code != 200 {
+		t.Fatalf("%s %s = %d %v", method, path, code, body)
+	}
+	return body
+}
+
 func mustUnmarshal(t *testing.T, m map[string]any, v any) {
 	t.Helper()
 	raw, err := json.Marshal(m)

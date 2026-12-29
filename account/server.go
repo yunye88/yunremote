@@ -49,6 +49,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/logout", s.auth(s.logout))
 	mux.HandleFunc("GET /api/me", s.auth(s.me))
 
+	// 3.1：改密、会话管理、连接授权、设备心跳、统计
+	mux.HandleFunc("POST /api/password", s.auth(s.changePassword))
+	mux.HandleFunc("GET /api/sessions", s.auth(s.listSessions))
+	mux.HandleFunc("DELETE /api/sessions/{id}", s.auth(s.killSession))
+	mux.HandleFunc("POST /api/devices/{id}/authz", s.auth(s.deviceAuthz))
+	mux.HandleFunc("POST /api/devices/heartbeat", s.auth(s.heartbeat))
+	mux.HandleFunc("GET /api/stats", s.admin(s.stats))
+
 	mux.HandleFunc("GET /api/users", s.admin(s.listUsers))
 	mux.HandleFunc("POST /api/users", s.admin(s.createUser))
 	mux.HandleFunc("PATCH /api/users/{id}", s.admin(s.patchUser))
@@ -289,13 +297,25 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "生成令牌失败")
 		return
 	}
-	_, exp, err := s.st.CreateSession(h, u.ID, devID, sessionTTL)
+	_, exp, err := s.st.CreateSessionFor(h, u.ID, devID, sessionTTL, clientName(r))
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "创建会话失败")
 		return
 	}
 	s.st.Audit(u.ID, "login", u.Username, ip, req.DeviceCode)
 	writeJSON(w, http.StatusOK, authResp{Token: plain, ExpiresAt: exp, User: u})
+}
+
+// clientName 会话里显示的客户端名：客户端自报 X-Yun-Client，没有就用 UA 前 60 字。
+func clientName(r *http.Request) string {
+	if v := strings.TrimSpace(r.Header.Get("X-Yun-Client")); v != "" {
+		return v
+	}
+	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
+	if len(ua) > 60 {
+		ua = ua[:60]
+	}
+	return ua
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, u *User, devID int64) {
@@ -306,6 +326,129 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, u *User, devID i
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, u *User, devID int64) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": u, "device_id": devID})
+}
+
+// ---------- 3.1：改密 / 会话 / 连接授权 / 心跳 / 统计 ----------
+
+// changePassword 本人改口令：校验旧口令，改完把其它设备的会话全踢掉，当前这条保留。
+func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, u *User, devID int64) {
+	var req struct {
+		Old string `json:"old"`
+		New string `json:"new"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式不正确")
+		return
+	}
+	_, hash, err := s.st.UserByUsername(u.Username)
+	if err != nil || !VerifyPassword(hash, req.Old) {
+		s.st.Audit(u.ID, "password_fail", u.Username, clientIP(r), "")
+		fail(w, http.StatusUnauthorized, "原口令不正确")
+		return
+	}
+	nh, err := HashPassword(req.New)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.st.SetUserPassword(u.ID, nh, hashToken(bearer(r))); err != nil {
+		fail(w, http.StatusInternalServerError, "保存新口令失败")
+		return
+	}
+	s.st.Audit(u.ID, "password_change", u.Username, clientIP(r), "其它会话已失效")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "note": "其它设备上的登录已失效"})
+}
+
+func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, u *User, devID int64) {
+	list, err := s.st.ListSessions(u.ID, hashToken(bearer(r)))
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "读取会话失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": list})
+}
+
+func (s *Server) killSession(w http.ResponseWriter, r *http.Request, u *User, devID int64) {
+	id, ok := parseID(r.PathValue("id"))
+	if !ok {
+		fail(w, http.StatusBadRequest, "会话 id 不正确")
+		return
+	}
+	if err := s.st.RevokeSessionByID(u.ID, id); err != nil {
+		fail(w, http.StatusNotFound, "会话不存在或已失效")
+		return
+	}
+	s.st.Audit(u.ID, "session_kill", strconv.FormatInt(id, 10), clientIP(r), "")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// deviceAuthz 主控端连接前问一句：这个账号能对这台设备做什么。
+// 只读判断，不改变任何状态；被控端仍然按自己的开关（允许观看 / 允许操作）说了算。
+func (s *Server) deviceAuthz(w http.ResponseWriter, r *http.Request, u *User, devID int64) {
+	id, ok := parseID(r.PathValue("id"))
+	if !ok {
+		fail(w, http.StatusBadRequest, "设备 id 不正确")
+		return
+	}
+	d, err := s.st.DeviceByID(id)
+	if err != nil {
+		fail(w, http.StatusNotFound, "设备不存在")
+		return
+	}
+	perms, allowed, err := s.st.Authz(u, d.DeviceCode)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "读取授权失败")
+		return
+	}
+	var want struct {
+		Perm string `json:"perm"`
+	}
+	_ = decode(r, &want)
+	per := strings.TrimSpace(want.Perm)
+	if per == "" {
+		per = "view"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"allow": allowed && hasPerm(perms, per),
+		"perms": perms,
+		"device": map[string]any{
+			"id": d.ID, "device_code": d.DeviceCode, "name": d.Name, "last_seen": d.LastSeen,
+		},
+	})
+}
+
+func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request, u *User, devID int64) {
+	var req struct {
+		DeviceCode string `json:"device_code"`
+		Name       string `json:"name"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式不正确")
+		return
+	}
+	code := strings.TrimSpace(req.DeviceCode)
+	if !validDeviceCode(code) {
+		fail(w, http.StatusBadRequest, "设备识别码不正确")
+		return
+	}
+	if _, ok, err := s.st.Authz(u, code); err != nil || !ok {
+		fail(w, http.StatusForbidden, "这台设备没有绑到你的账号下")
+		return
+	}
+	if err := s.st.Heartbeat(code, clientIP(r)); err != nil {
+		fail(w, http.StatusInternalServerError, "记录心跳失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "at": time.Now().Unix()})
+}
+
+func (s *Server) stats(w http.ResponseWriter, r *http.Request, u *User, devID int64) {
+	st, err := s.st.Stats()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "读取统计失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"stats": st, "version": s.ver})
 }
 
 // ---------- 账号管理 ----------
@@ -367,7 +510,9 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request, u *User, devI
 		return
 	}
 	var req struct {
-		Status string `json:"status"`
+		Status   string `json:"status"`
+		Role     string `json:"role"`
+		Password string `json:"password"`
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, "请求格式不正确")
@@ -377,15 +522,34 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request, u *User, devI
 		fail(w, http.StatusBadRequest, "不能停用自己")
 		return
 	}
-	if err := s.st.SetUserStatus(id, req.Status); err != nil {
-		if errors.Is(err, ErrNotFound) {
-			fail(w, http.StatusNotFound, "账号不存在")
+	if req.Status != "" {
+		if err := s.st.SetUserStatus(id, req.Status); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				fail(w, http.StatusNotFound, "账号不存在")
+				return
+			}
+			fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		fail(w, http.StatusBadRequest, err.Error())
-		return
+		s.st.Audit(u.ID, "user_status", strconv.FormatInt(id, 10), clientIP(r), req.Status)
 	}
-	s.st.Audit(u.ID, "user_status", strconv.FormatInt(id, 10), clientIP(r), req.Status)
+	// 管理员重置口令：改完把该账号所有会话踢掉（管理员自己改自己的走 /api/password）
+	if req.Password != "" {
+		if id == u.ID {
+			fail(w, http.StatusBadRequest, "改自己的口令请用「修改口令」")
+			return
+		}
+		h, err := HashPassword(req.Password)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := s.st.SetUserPassword(id, h, ""); err != nil {
+			fail(w, http.StatusInternalServerError, "重置口令失败")
+			return
+		}
+		s.st.Audit(u.ID, "user_password_reset", strconv.FormatInt(id, 10), clientIP(r), "")
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -555,6 +719,7 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, u *User, de
 	var req struct {
 		Username string `json:"username"`
 		Perms    string `json:"perms"`
+		Days     int    `json:"days"` // 0=永久，>0 表示多少天后到期
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, "请求格式不正确")
@@ -574,7 +739,14 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request, u *User, de
 		fail(w, http.StatusBadRequest, "所有者本来就有全部权限")
 		return
 	}
-	g, err := s.st.UpsertGrant(d.ID, target.ID, perms)
+	var expires int64
+	if req.Days > 0 {
+		if req.Days > 3650 {
+			req.Days = 3650
+		}
+		expires = time.Now().Add(time.Duration(req.Days) * 24 * time.Hour).Unix()
+	}
+	g, err := s.st.UpsertGrantExp(d.ID, target.ID, perms, expires)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "写入授权失败")
 		return

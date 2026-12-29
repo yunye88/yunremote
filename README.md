@@ -5,7 +5,9 @@
 自建的远程控制与内网穿透工具：一台常开的 NAS（飞牛）做会合与出口，电脑和手机随时连回家。
 
 - **外网直通（2.0.0：手机端也内置了）**：NAS 端内嵌组网内核，把家里 `192.168.0.0/24` 宣告出去。手机在 4G、异网、公司网里，打开 App 里那个「外网通道」开关就能直接访问家里的 `192.168.0.60:8899`——**不需要公网 IP、不做端口映射、不装 DDNS，也不用再另装组网客户端**
-- **账号体系（3.0.0 新增）**：独立的账号服务进程（Go + SQLite），随飞牛应用包一起装上、随机启动，管注册登录、设备绑定码、设备授权、审计日志；密码 argon2id，令牌只存 SHA-256，绑定码 5 分钟一次性。NAS 就是你的账号数据库，不依赖任何第三方云
+- **账号体系（3.0.0 新增，3.1.0 补齐登录 / 授权 / 会话）**：独立的账号服务进程（Go + SQLite），随飞牛应用包一起装上、随机启动，管注册登录、设备绑定码、设备授权、审计日志；密码 argon2id，令牌只存 SHA-256，绑定码 5 分钟一次性。NAS 就是你的账号数据库，不依赖任何第三方云
+- **登录 / 授权 / 会话（3.1.0 新增）**：桌面端「账号」页直接登录注册，令牌只存本机；设备列改为账号设备簿驱动（我的设备 / 共享给我）。授权按人按设备发，权限分**看画面 / 控制键鼠 / 传文件 / 命令行**四档，可设有效天数（0 = 永久）；连之前先判权，没有「控制」就连键鼠都拦下来。会话列表能看是哪台客户端、什么时候登的、还剩多久，可单独踢下线；管理员能建号、停用、重置口令
+- **自适应画质（3.1.0 新增）**：远控每帧量一遍「截屏 + 编码 + 发送」耗时，链路跟不上自动降档（分辨率 × 质量 × 帧率四档阶梯），回稳后再慢慢升回去，弱网不再一卡到底
 - **三栏式外壳（3.0.0 新增）**：左侧窄导轨 + 概览页功能宫格（桌面控制 / 桌面观看 / 远程文件 / 剪贴板 / 直连码 / 内网穿透），六个功能全部在明面上，没有会员横幅、没有升级弹窗、没有广告位
 - **飞牛 NAS**：装一个应用包就静默跑起来 —— 会合 / 打洞协调 / 中继 + 内网出口 + 组网出口，无界面
 - **Windows**：一个 exe 双角色 —— 被控端（让别人看画面、动键鼠）+ 主控端（连别的机器、进内网），Apple 风格界面，可隐藏后台
@@ -20,7 +22,7 @@
 
 ### Windows
 
-下载 [`YunRemote-Setup-3.0.1.exe`](https://github.com/yunye88/yunremote/releases/download/v3.0.1/YunRemote-Setup-3.0.1.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-3.1.0.exe`](https://github.com/yunye88/yunremote/releases/download/v3.1.0/YunRemote-Setup-3.1.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个图标：**雲远程**。原来并排的几个入口已经收进一个程序里 ——
 
@@ -38,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 
 ### 飞牛 NAS（fnOS）
 
-应用中心 → 手动安装 → 选 `yunremote-3.0.1.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
+应用中心 → 手动安装 → 选 `yunremote-3.1.0.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
 
 装完的效果：
 
@@ -52,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 命令行安装（没有图形界面时）：
 
 ```bash
-sudo appcenter-cli install-fpk yunremote-3.0.1.fpk -v 3
+sudo appcenter-cli install-fpk yunremote-3.1.0.fpk -v 3
 sudo appcenter-cli start yunremote
 ```
 
@@ -138,9 +140,23 @@ curl -s -H "X-Token: $T" http://127.0.0.1:8088/api/mesh | python3 -m json.tool
 ## 第一次用的顺序
 
 1. 「设置 → 连接」填会合服务器地址（`http://192.168.0.21:8088`）与面板令牌
-2. 「设置 → 本机作为被控」打开「允许别人连进来」；要让人远程操作就再打开「允许看画面」「允许操作鼠标键盘」
-3. 「设置 → 手机访问」打开后重启软件，手机打开面板给的地址即可远控
-4. 「远控」页填对方识别码 → 开始观看
+2. 「账号」页填账号服务地址（默认 `http://192.168.0.21:8090`），库里没有账号就先点「建第一个管理员」；登录后点「把本机绑到这个账号」，这台机器就进了账号设备簿
+3. 「账号 → 设备授权」选设备、填对方的账号、勾权限（看画面 / 控制键鼠 / 传文件 / 命令行）、给个有效天数（0 = 永久），点「添加 / 更新」
+4. 「设置 → 本机作为被控」打开「允许别人连进来」；要让人远程操作就再打开「允许看画面」「允许操作鼠标键盘」
+5. 「设置 → 手机访问」打开后重启软件，手机打开面板给的地址即可远控
+6. 「远控」页填对方识别码 → 开始观看
+
+### 飞牛上挂域名（账号库放 NAS 的推荐姿势）
+
+账号服务是 NAD 上一个独立进程（`:8090`），库就是 `/vol3/@appdata/yunremote/data/account.db` 一个文件。要让外面用域名访问，在飞牛上跑一条命令：
+
+```bash
+sudo bash tools/fnos-account-proxy.sh yun.example.com 8090
+```
+
+它会写 `/etc/nginx/conf.d/yun-account.conf`（只反代 `/api/`，带 `X-Forwarded-For`、8m 上传上限、60s 超时），`nginx -t` 通过才 reload，失败自动回滚；证书在飞牛面板「安全 → 证书」申请后把脚本里注释掉的两行 `ssl_certificate` 指过去即可。反代好之后，桌面端「账号服务地址」填 `https://yun.example.com` 就行，路径不用改。
+
+> 别把 `/api/register` 直接放公网：公开注册默认关闭，用管理员建号更稳。
 
 ### 双击之后会发生什么
 
@@ -165,6 +181,9 @@ curl -s -H "X-Token: $T" http://127.0.0.1:8088/api/mesh | python3 -m json.tool
 | 直连 M12 | 连线码直连：两边各问 STUN 拿公网映射，把 34 字符的码互相发过去，同时打洞建立 QUIC，不经过会合服务器，见 `docs/11-连线码直连.md` |
 | 多显示器 M13 | 被控端枚举所有屏幕（`EnumDisplayMonitors`），主控端下拉选第几块 |
 | 设备簿 M5 / 体检 M6 / 更新 M7 | 识别码即设备 ID；六项体检定位卡点；版本检查读 GitHub Release |
+| 账号 M15 | 独立进程 `account/`（Go + 纯 Go SQLite）：注册登录、设备绑定码、按人按设备授权（view / control / file / shell，可设到期天数）、会话列表与踢下线、改口令、审计与统计，见 `docs/13-账号服务.md` |
+| 登录 / 授权 | 桌面端「账号」页登录注册，令牌仅存本机；设备列走账号设备簿；连接前判 `view` / `control`，无权限直接拦，见 `docs/13-账号服务.md` |
+| 自适应画质 | 每帧测耗时，四档阶梯自动升降（宽度 / 质量 / 帧率同调），见 `docs/07-远控.md` |
 | 界面 M8 | Apple HIG + Liquid Glass：分层灰阶、毛玻璃、圆角卡片、矢量线性图标，深/浅色跟随系统；手机宽度自动变底部标签栏 |
 | 桌面壳 | `yunremote-desktop.exe`（被控 + 主控 + 远控 + 内网，有界面），`--background` 后台常驻，关窗进程不停 |
 | 飞牛壳 | 应用包 `yunremote.fpk`：`hub`（会合 / 中继 / 面板）+ `node`（穿透出口）+ 组网内核，静默无界面，应用中心托管启停与自启 |
@@ -232,13 +251,14 @@ python tools\build_android.py                      # 出 dist\YunRemote-<ver>-an
 飞牛应用包要装到机器上时，在 NAS 上打一次包（会补 checksum）：
 
 ```bash
-tar -xzf yunremote-3.0.1.fpk -C /tmp/ypkg
+tar -xzf yunremote-3.1.0.fpk -C /tmp/ypkg
 fnpack build -d /tmp/ypkg --nosign          # 出 /tmp/yunremote.fpk
 sudo appcenter-cli install-fpk /tmp/yunremote.fpk -v 3
 ```
 
 ## 版本变化
 
+- **3.1.0**：**账号闭环 + 自适应画质**。① 账号服务库结构升 v2（users 加 `password_changed_at`、devices 加 `last_ip`、grants 加 `expires_at`、sessions 加 `client`），老 v1 库启动时逐列 `ALTER` 原地升级，不用删库；新增 `/api/password`（自己改口令并吊销其它会话）、`/api/sessions` + `/api/sessions/{id}`（会话列表与单独踢下线）、`/api/devices/{id}/authz`（按人按设备判权）、`/api/devices/heartbeat`（心跳 + 记来源 IP）、`/api/stats`（人数 / 在线设备 / 授权 / 会话 / 审计），授权接口支持 `days`（0 = 永久，上限 3650 天）并返回 `expires_at`。② 桌面端新增「账号」页五张卡：登录账号（服务地址 / 账号 / 口令，可建第一个管理员、可只保存地址）、我的账号（账号 / 角色 / 令牌到期 + 退出 / 绑本机 / 改口令）、设备授权（选设备 → 给账号 → 四档权限 → 有效天数 → 加 / 更新 / 读名单）、登录会话（哪台客户端、什么时候登、还剩多久、单独踢下线）、成员（管理员建号 / 停用 / 改角色 / 重置口令）；令牌只存本机配置、`/api/state` 输出前屏蔽，口令不落桌面端。③ 设备列改由账号设备簿驱动：登录后「我的设备」= 账号里 `owner` 是我的，「共享给我」= 别人授权给我的；账号服务连不上自动回落本地识别码，离线照样能直连。④ 连接前判权：开流前校 `view`、键鼠前校 `control`，命中但没权限直接中文拦下（「账号里只给了「看画面」，不能操作键鼠」），对端不在设备簿则不拦，避免把陌生人挡在外面。⑤ 远控编码改自适应：每帧量截屏 + 编码 + 发送耗时，连续 3 帧超 1.3× 目标间隔降一档、连续 45 帧低于 0.5× 升一档，四档阶梯同时调宽度、质量、帧率，切换时重置计时并在日志里写明「链路跟不上/有余量，降到第 N 档」。**H.264 这一版没做**：走 Windows Media Foundation 要 cgo，本机没有 C 工具链（`CGO_ENABLED=0`），所以数据面仍是 QUIC 上的 JPEG 帧流，接口已经按「换编码器只改一处」预留。⑥ 飞牛侧新增 `tools/fnos-account-proxy.sh`：一条命令给账号服务挂域名反代（写 `/etc/nginx/conf.d/yun-account.conf` → `nginx -t` → 通过才 reload，失败自动回滚），账号库继续是 NAS 上的一个 SQLite 文件
 - **3.0.1**：**三栏外壳**——顶栏（品牌 + 版本 + 设备搜索 + 深浅色切换 + 账号区 + 服务器/通道状态点）、左导轨、中列常驻设备簿（我的设备 / 共享给我 分段、在线绿点、点设备直接填识别码跳远控）、右侧设备详情（名称 + 状态 + 重命名/发起远控 + 识别码/访问密码/状态三项的属性卡 + 六宫格 + 无人值守四开关）。旧页面条与重复的识别码大卡删除，运营位继续不保留；core/config.go 与 hub/main.go 的版本常量从 2.0.0 对齐到 3.0.1（之前界面和 /api/ping 显示的还是 2.0.0）
 - **3.0.0**：**账号体系 + 三栏式外壳 + 品牌重做**。① 新增独立账号服务 `account/`（Go + `modernc.org/sqlite` 纯 Go SQLite，无 cgo）：`users / devices / bind_codes / sessions / grants / audit_log` 六张表，argon2id（m=64MiB, t=3, p=4）存密码、令牌只存 SHA-256（30 天）、设备绑定码 6 位 5 分钟一次性、权限词 `view / control / file / space / shell`、登录失败 8 次/60s 限速、每小时清理过期会话；随飞牛应用包一起安装并随机启动（`start_account()` 健康检查 40×0.5s，起不来只记日志不卡安装），首次启动用 `-bootstrap-admin 用户名:密码` 或安装时写入的管理员口令建第一个账号。② 桌面端界面按主流远控的信息层级重排：左侧 84px 窄导轨（图标 + 小字，全部功能一级可见），概览页顶部加「这台设备能做什么」六宫格（桌面控制 / 桌面观看 / 远程文件 / 剪贴板同步 / 直连码 / 内网穿透），点方块直达对应页；主界面横幅、带宽升级弹窗、广告位开关、企业版引导、「绑定厂商账号」那类运营位一律没有。③ 标志重做：主云一条三次贝塞尔闭合轮廓（不是圆拼的，16px 也不糊）+ 右上角 0.62 倍远处小云，靠大小与同一渐变拉纵深，不画连线；品牌色 Apple 系统色（`#54B8FF → #0A6BE8 → #0A56C4`），桌面图标 / 窗口图标 / 侧栏 / PWA / 安卓图标同一几何，由 `tools/make_icon.py` 一次生成。④ 说明：**编码换代（Media Foundation H.264 + 三档自适应）不在这一版**，3.0.0 的远控数据面仍是 QUIC 上的 JPEG 帧流（[`docs/07-远控.md`](docs/07-远控.md)），H.264 排到 3.1，因为要用 cgo 走 MF 且需要单独验证硬编兼容性
 - **2.0.0**：**手机端内置组网内核**——把 EasyTier 编译成 `libeasytier_android_jni.so` 打进 APK，手机只装一个 App 就能进出家门（以前要另装 EasyTier 客户端）。首页新增「外网通道」卡片：点「开启」→ 系统授权一次 VPN → App 起 `VpnService` 建 TUN，只加 `10.144.144.0/24` 与 `192.168.0.0/24` 两条路由（**不接管全局流量、不改 DNS**），把 fd 交给内核后由它维持长连接；网络名/密码/公共节点/本机虚拟 IP 全部内置并按设备指纹固定，不用手抄面板凭据；关闭即退出虚拟网。`EasyTierJNI` 门面按官方 11 个 native 方法对齐（`setTunFd / parseConfig / runNetworkInstance / retainNetworkInstance / deleteNetworkInstance / collectNetworkInfos / listInstances / callJsonRpc / getLastError`），配置用扁平 TOML（`instance_name` + 嵌套 `[network_identity]` + `[[peer]]`），`no_tun=false` 失败时自动退 `no_tun=true` 并把原因写进偏好；APK 增开 `FOREGROUND_SERVICE` / `SPECIAL_USE` 权限与 `BIND_VPN_SERVICE` 服务声明，打包脚本同步把 `lib/<abi>/*.so` 按 `ZIP_STORED` 塞进 APK

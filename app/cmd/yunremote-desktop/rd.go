@@ -105,9 +105,21 @@ func (a *App) registerRD(mux *http.ServeMux) {
 			Quality: want("q", cfg.RdQuality),
 			FPS:     want("fps", cfg.RdFPS),
 			Monitor: want("mon", 0) - 1,
+			Adapt:   true,
 		}
 		if hello.Monitor < 0 {
 			hello.Monitor = 0
+		}
+
+		// 3.1：账号里登记着对端时，先确认这个账号有「观看」权限
+		{
+			actx, acancel := context.WithTimeout(r.Context(), 8*time.Second)
+			allow, perms, managed := a.peerAuthz(actx, cfg.PeerCode, "view")
+			acancel()
+			if managed && !allow {
+				writeJSON(w, 200, map[string]any{"ok": false, "error": "账号里没有这台设备的观看权限（当前：" + perms + "）"})
+				return
+			}
 		}
 
 		ctx, cancel := context.WithCancel(r.Context())
@@ -182,10 +194,21 @@ func (a *App) registerRD(mux *http.ServeMux) {
 		}
 		a.mu.Lock()
 		allow := a.cfg.RdInput
+		peer := a.cfg.PeerCode
 		a.mu.Unlock()
 		if !allow {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "本机没打开「允许操作」，事件未发送"})
 			return
+		}
+		// 3.1：账号里管着对端时，动手必须有 control 权限
+		{
+			actx, acancel := context.WithTimeout(r.Context(), 6*time.Second)
+			okControl, perms, managed := a.peerAuthz(actx, peer, "control")
+			acancel()
+			if managed && !okControl {
+				writeJSON(w, 200, map[string]any{"ok": false, "error": "账号里只给了「" + perms + "」，不能操作键鼠"})
+				return
+			}
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()

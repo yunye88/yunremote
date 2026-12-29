@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS users (
   role          TEXT    NOT NULL DEFAULT 'user'   CHECK (role   IN ('admin','user')),
   status        TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
   created_at    INTEGER NOT NULL,
-  updated_at    INTEGER NOT NULL
+  updated_at    INTEGER NOT NULL,
+  password_changed_at INTEGER NOT NULL DEFAULT 0
 );
 
 -- 设备：device_code 是客户端 identity 模块算出的 10 位识别码，全局唯一
@@ -30,6 +31,7 @@ CREATE TABLE IF NOT EXISTS devices (
   fingerprint TEXT    NOT NULL DEFAULT '',   -- 设备指纹摘要（可选）
   owner_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   last_seen   INTEGER NOT NULL DEFAULT 0,
+  last_ip     TEXT    NOT NULL DEFAULT '',
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_devices_owner ON devices(owner_id);
@@ -55,7 +57,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   device_id  INTEGER          REFERENCES devices(id) ON DELETE SET NULL,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
-  revoked_at INTEGER
+  revoked_at INTEGER,
+  client     TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
@@ -67,6 +70,7 @@ CREATE TABLE IF NOT EXISTS grants (
   user_id    INTEGER NOT NULL REFERENCES users(id)   ON DELETE CASCADE,
   perms      TEXT    NOT NULL DEFAULT 'view',
   created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL DEFAULT 0,   -- 0=永久；非 0 表示到期时间（Unix 秒）
   UNIQUE(device_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_grants_user ON grants(user_id);
@@ -84,4 +88,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at DESC);
 
 INSERT INTO schema_version(version)
-SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
+SELECT 2 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
+
+-- 老库（v1）升级到 v2：由 store.go 的 migrate() 做 ALTER，这里只保证新库直接是 v2
+UPDATE schema_version SET version = 2 WHERE version < 2;
