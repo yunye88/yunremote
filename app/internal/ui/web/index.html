@@ -99,7 +99,7 @@
     background:linear-gradient(160deg,#3ba2ff,#0a68f0 55%,#0a4fd0);
     box-shadow:0 10px 24px -8px rgba(10,104,240,.7), inset 0 1px 0 rgba(255,255,255,.45);
   }
-  /* 标志：一个实心点 + 两道同心弧（图形，不用文字），和 exe 图标是同一套比例 */
+  /* 标志：一朵贝塞尔闭合的云（不是几个圆拼的，小尺寸也不糊），和 exe 图标同一套几何 */
   .logo svg{width:22px;height:22px;display:block}
   .btext{min-width:0}
   .bmeta{display:block;font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap}
@@ -313,20 +313,17 @@
   <aside class="side">
     <div class="brand">
       <div class="logo" aria-hidden="true">
-        <!-- 云朵标志：几何与 installer\icon.ico 同源（tools\make_icon.py 的 SHAPES） -->
+        <!-- 云朵标志：几何与 installer\icon.ico 同源（tools\make_icon.py 的 CLOUD_SEGS）
+             小尺寸只留主云；横版标志里的「远端小云」只在大尺寸出现 -->
         <svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
           <defs>
             <linearGradient id="cloudG" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stop-color="#ffffff"/>
               <stop offset="1" stop-color="#dcebff"/>
             </linearGradient>
+            <path id="ycl" d="M17 58C7.6 58 0 50.4 0 41C0 32.6 6 25.6 14 24.2C16.6 10.9 28.2 .8 42 .8C56.6 .8 69 11.8 70.8 25.8C79.8 26.8 86.8 34.4 86.8 43.6C86.8 51.6 81 58 73 58Z"/>
           </defs>
-          <g fill="url(#cloudG)">
-            <circle cx="16.49" cy="27.5" r="6.62"/>
-            <circle cx="24" cy="21.54" r="8.83"/>
-            <circle cx="31.51" cy="27.5" r="6.62"/>
-            <rect x="16.49" y="29.27" width="15.01" height="4.86"/>
-          </g>
+          <use href="#ycl" fill="url(#cloudG)" transform="translate(5.8,10.6) scale(0.42)"/>
         </svg>
       </div>
       <div class="btext"><b>雲远程</b><span class="bmeta" id="ver">—</span></div>
