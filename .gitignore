@@ -18,6 +18,7 @@ cert.pfx
 *svg
 # 品牌标志是源文件，不是产物：界面 / PWA 的 icon.svg 必须入库
 !app/internal/ui/web/icon.svg
+!assets/logo.svg
 *jpg
 sciter.dll
 **pdb

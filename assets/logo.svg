@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 78" width="132" height="78" role="img" aria-label="雲远程">
+  <title>雲远程</title>
+  <defs>
+    <linearGradient id="yrSky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="78">
+      <stop offset="0" stop-color="#5AC8FA"/>
+      <stop offset="1" stop-color="#0057D9"/>
+    </linearGradient>
+    <path id="yrCloud" d="M17 58C7.6 58 0 50.4 0 41C0 32.6 6 25.6 14 24.2C16.6 10.9 28.2 .8 42 .8C56.6 .8 69 11.8 70.8 25.8C79.8 26.8 86.8 34.4 86.8 43.6C86.8 51.6 81 58 73 58Z"/>
+  </defs>
+  <!-- 主云：你在这台机器前 -->
+  <use href="#yrCloud" fill="url(#yrSky)" transform="translate(3,18)"/>
+  <!-- 另一朵：远端那台机器，同一个渐变，靠位置变浅形成纵深 -->
+  <use href="#yrCloud" fill="url(#yrSky)" fill-opacity=".82" transform="translate(84,2) scale(.48)"/>
+</svg>
