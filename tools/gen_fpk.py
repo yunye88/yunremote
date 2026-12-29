@@ -56,6 +56,8 @@ distributor     = 雲晔
 ctl_stop        = true
 checkport       = false
 disable_authorization_path = false
+# 飞牛桌面点开应用直接进管理台：ui 目录交给 fnOS 桌面渲染
+desktop_uidir   = ui
 """)
 
 w("config/privilege", """{
@@ -525,6 +527,38 @@ ico = Image.open(os.path.join(ROOT, "dist", "icon-1024.png")).convert("RGBA")
 ico.resize((256, 256), Image.LANCZOS).save(os.path.join(SRC, "ICON_256.PNG"))
 ico.resize((64, 64), Image.LANCZOS).save(os.path.join(SRC, "ICON.PNG"))
 print("icons ok")
+
+# ---------------- 飞牛桌面入口（ui/） ----------------
+# fnOS 桌面「点开应用」走的是应用包里的 ui 目录：ui/config 描述入口，
+# type=iframe 表示在飞牛窗口里内嵌打开，port 指向账号服务的局域网 HTTP 端口，
+# url "/" 就是内置的管理台页面。图标放 ui/images/icon_{64,256}.png。
+ui_dir = os.path.join(SRC, "app", "ui")
+img_dir = os.path.join(ui_dir, "images")
+os.makedirs(img_dir, exist_ok=True)
+ico.resize((256, 256), Image.LANCZOS).save(os.path.join(img_dir, "icon_256.png"))
+ico.resize((64, 64), Image.LANCZOS).save(os.path.join(img_dir, "icon_64.png"))
+
+ui_config = {
+    ".url": {
+        "yunremote.main": {
+            "noDisplay": False,
+            "allUsers": False,
+            "fileTypes": [],
+            "control": {"accessPerm": "editable"},
+            "protocol": "http",
+            "gatewayPrefix": "",
+            "gatewaySocket": "",
+            "title": "雲远程 管理台",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "port": "8090",
+            "url": "/"
+        }
+    }
+}
+with open(os.path.join(ui_dir, "config"), "w", encoding="utf-8", newline="\n") as f:
+    json.dump(ui_config, f, ensure_ascii=False, indent=2)
+print("ui entry ok")
 
 # ---------------- 本地自查用 tar.gz（与 fpk 同构） ----------------
 # 主节点版不进版本库、不发 GitHub，落在 dist-private/

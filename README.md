@@ -22,7 +22,7 @@
 
 ### Windows
 
-下载 [`YunRemote-Setup-3.2.0.exe`](https://github.com/yunye88/yunremote/releases/download/v3.2.0/YunRemote-Setup-3.2.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-3.2.1.exe`](https://github.com/yunye88/yunremote/releases/download/v3.2.1/YunRemote-Setup-3.2.1.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
 
 装完只有一个图标：**雲远程**。原来并排的几个入口已经收进一个程序里 ——
 
@@ -40,11 +40,12 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 
 ### 飞牛 NAS（fnOS）
 
-应用中心 → 手动安装 → 选 `yunremote-3.2.0.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
+应用中心 → 手动安装 → 选 `yunremote-3.2.1.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
 
 装完的效果：
 
 - 应用出现在应用中心，名字 **雲远程**，开机自启，停止/启动/卸载都跟其他应用一样管
+- **飞牛桌面直接出现「雲远程 管理台」图标**，点开就在飞牛窗口里进管理台，不用记端口、不用开浏览器（包内 `ui/config` + manifest `desktop_uidir`，见 [14-节点管理台.md](docs/14-节点管理台.md)）
 - 后台跑三个进程：`yunremote-hub`（:8088 会合 / 中继 / 面板）、`yunremote-node`（穿透出口，UDP 43000）、`easytier-core`（组网内核，TUN `10.144.144.1`）
 - **组网所需的环境由安装包自己配好**：给 `easytier-core` 授 `cap_net_admin,cap_net_raw`（建 TUN 用）、在 `/etc/sudoers.d/` 放一条只允许执行 `yunremote-net` 的免密规则、并把放行脚本链到 `/usr/local/sbin/`。装完不用手工改防火墙
 - 组网跑起来后，`hub` 每 30 秒自检一次虚拟网放行状态（`iptables -I INPUT -i tun0 -d 10.144.144.0/24 -j ACCEPT`），缺了会自己补；面板 `/api/mesh` 里的 `net_ready`、`net_helper`、`net_checked` 就是这套自检的结果
@@ -54,7 +55,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 命令行安装（没有图形界面时）：
 
 ```bash
-sudo appcenter-cli install-fpk yunremote-3.2.0.fpk -v 3
+sudo appcenter-cli install-fpk yunremote-3.2.1.fpk -v 3
 sudo appcenter-cli start yunremote
 ```
 
@@ -252,13 +253,14 @@ python tools\build_android.py                      # 出 dist\YunRemote-<ver>-an
 飞牛应用包要装到机器上时，在 NAS 上打一次包（会补 checksum）：
 
 ```bash
-tar -xzf yunremote-3.2.0.fpk -C /tmp/ypkg
+tar -xzf yunremote-3.2.1.fpk -C /tmp/ypkg
 fnpack build -d /tmp/ypkg --nosign          # 出 /tmp/yunremote.fpk
 sudo appcenter-cli install-fpk /tmp/yunremote.fpk -v 3
 ```
 
 ## 版本变化
 
+- **3.2.1**：**管理台搬进飞牛应用窗口里**。不再要求手输网址开网页：安装包新增 `ui/` 目录（`ui/config` 描述入口、`ui/images/icon_{64,256}.png` 放图标），`manifest` 加 `desktop_uidir = ui`，装完后飞牛桌面直接出现「雲远程 管理台」图标，双击在飞牛窗口里内嵌打开管理台（`type=iframe`、`port=8090`、`url=/`），账号、成员、设备、授权、会话、审计、数据、设置八个页签照旧，数据仍在本机。坑：`ui/` 必须放包的 `app/` 下，放包根目录时 `fnpack build` 报 `lstat .../app/ui: no such file`。实测飞牛 192.168.0.21：桌面图标出现、双击即进管理台，登录后概览显示 `主节点 / v3.2.1 / 账号 1 / 设备 1 / 会话 6 / 审计 12`、库 88 KB
 - **3.2.0**：**节点管理台 + 主/成员两种节点**。① 账号服务自带网页管理台（`GET /` 就是页面，内嵌 CSS/JS，深浅色跟随系统），八个页签：概览（角色/版本/运行时长/成员设备授权会话审计计数/监听端口/账号库路径与大小）、成员（建号、提降权、停用启用、重置口令）、设备（全量设备簿 + 解绑）、授权（选设备给账号、四档权限、有效期、撤销）、会话（全量登录、单条踢下线）、审计（最近 200 条）、数据（`VACUUM INTO` 一致性备份、备份列表与下载、清理过期数据）、设置（节点名、审计保留条数、管理员改口令 + 命令行兜底说明）。② 同一份代码两种角色：`-mode master` 自己存账号库（成员/设备/授权/会话/审计都在这台机器）；`-mode member` 本机不落用户数据，`/api/*` 全部反向代理给主节点，只在本地 `settings` 表留主节点地址与节点名，管理台只画概览与设置两页，判定依据是本地应答的 `GET /api/health`（`{"mode":"member"}`）。③ 新增库表 `settings`(k,v,updated_at) 与接口 `/api/admin/{overview,devices,sessions,grants,settings,password,purge,backups}`、`/api/member/{overview,settings}`；`-reset-admin 用户名:新口令` 作忘记口令的逃生门（只换哈希并吊销该账号会话）。④ 安装包按版本分两份：`python tools/gen_fpk.py`（节点版，随 GitHub 发布）与 `--edition master`（主节点版，产物落 `dist-private/`，已 gitignore，**不发布**），包名同为 `yunremote`，同机只能装一个；包内 `cmd/main` 用 `YUNREMOTE_ACCOUNT_MODE` / `YUNREMOTE_TLS_PORT` / `YUNREMOTE_TLS_DOMAIN` 可覆盖。⑤ 修掉 `VACUUM INTO ?` 在 Linux 上崩溃的问题（SQLite 不允许占位符，改成转义后的字符串路径）。⑥ 实测：本机双进程互测（master 8094 + member 8095）——成员的 /api/health 回 member、登录与 `/api/users` 经代理拿到主节点数据、未带令牌访问 `/api/member/overview` 401；飞牛上装主节点版后 `http://192.168.0.21:8090/` 与 `https://nas00.cn:8443/` 都能打开管理台，概览显示 3.2.0 / master / 库 88 KB / 设备 1 台，立刻备份产出 `account-20261229-*.db` 并可下载
 - **3.1.2**：**外网那一路改成账号服务自己开 HTTPS 端口**。飞牛自带 nginx 把 `conf.d/*.conf` 包含在默认 server 块内部（只能放 `location`），且它管的配置文件会被面板自愈改写，所以放弃往飞牛 nginx 塞 vhost。账号服务新增 `-tls-listen / -tls-cert / -tls-key`：同进程、同库再监听一条 TLS 端口（默认 `8443`），接口与局域网那条完全一致；飞牛应用启动脚本自动从 `/usr/trim/var/trim_connect/ssls/<域名>/` 取面板已签发的证书（默认 `nas00.cn`，`YUNREMOTE_TLS_DOMAIN` / `YUNREMOTE_TLS_PORT` 可改）拷到 `@appdata/yunremote/data/tls/` 并 600 收好私钥，找不到证书就只开局域网那条、不阻塞启动。证书是 90 天 Let's Encrypt，面板续期后应用重启即换新。实测：`curl -k https://127.0.0.1:8443/api/health` 与 `curl --resolve nas00.cn:8443:192.168.0.21 https://nas00.cn:8443/api/health` 均返回 `{"ok":true,...,"version":"3.1.2"}`，`openssl s_client -servername nas00.cn` 证书 CN/SAN 均为 `nas00.cn`；外网只需在路由器做一条 `WAN 8443 → 192.168.0.21:8443` 映射，443 继续留给路由器面板
 - **3.1.1**：**内网优先、外网兜底**。桌面端账号服务支持两个地址：`account_url`（内网 `http://192.168.0.21:8090`）+ `account_url_wan`（反代出来的子域名，如 `https://yun.nas00.cn:8443`）。每次请求前在 30 秒缓存内先探内网 `/api/health`（2 秒超时），通就走内网，不通自动切外网，两条都不通时回到内网地址并把真实原因透出来。「账号」页拆成「内网地址 / 外网地址（子域名）」两个输入框，并在下方一行写明「当前走：内网 / 外网 + 具体地址」
