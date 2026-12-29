@@ -180,6 +180,14 @@ public class MainActivity extends Activity {
         head.addView(add);
         col.addView(head, hlp);
 
+        // 设备是记在这台手机上的，登录与否都能直连——写清楚，免得以为「没登录怎么看得见」
+        TextView devNote = Ui.label(this, "这些设备记在这台手机上，不登录也能连；登录账号只是多一层权限与同步。",
+                11.5f, Ui.sub(dark), false);
+        LinearLayout.LayoutParams dnlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dnlp.topMargin = Ui.dp(this, 6);
+        col.addView(devNote, dnlp);
+
         deviceBox = Ui.column(this);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

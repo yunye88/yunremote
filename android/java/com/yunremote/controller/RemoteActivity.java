@@ -49,6 +49,7 @@ public class RemoteActivity extends Activity {
     private TextView status;
     private TextView hint;
     private TextView retry;
+    private String lastInputWarn;
 
     private volatile boolean alive = true;
     private volatile int bw = 0, bh = 0;
@@ -267,16 +268,19 @@ public class RemoteActivity extends Activity {
     private void readStream(int width) {
         HttpURLConnection conn = null;
         try {
-            String u = "http://" + host + ":" + port + "/api/rd/stream?w=" + width + "&q=70&fps=12";
+            String u = "http://" + host + ":" + port + "/api/rd/stream" + query()
+                    + "&w=" + width + "&q=70&fps=12";
             conn = (HttpURLConnection) new URL(u).openConnection();
             conn.setConnectTimeout(8000);
-            conn.setReadTimeout(0);
+            conn.setReadTimeout(20000);
             conn.setRequestProperty("Accept", "multipart/x-mixed-replace");
             InputStream raw = conn.getInputStream();
 
             String ct = conn.getContentType();
-            if (ct != null && ct.toLowerCase(Locale.US).contains("json")) {
-                fail(readAll(raw));
+            String ctLow = ct == null ? "" : ct.toLowerCase(Locale.US);
+            // 电脑端回了网页/错文本：多半是没带访问码，或者「允许手机访问」没开
+            if (ctLow.contains("text/")) {
+                fail(gateText(readAll(raw)));
                 return;
             }
             BufferedInputStream in = new BufferedInputStream(raw, 128 * 1024);
@@ -344,10 +348,46 @@ public class RemoteActivity extends Activity {
                 });
             }
         } catch (final Throwable e) {
-            if (alive) fail(e.getMessage() == null ? "连不上" : e.getMessage());
+            if (alive) fail(humanError(e));
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    /** 请求参数：固定要「这台机器自己的画面」，并带上六位访问码，否则电脑端会回输入访问码的网页。 */
+    private String query() {
+        StringBuilder sb = new StringBuilder("?code=self");
+        if (code != null && code.length() > 0) {
+            sb.append("&k=").append(code);
+        }
+        return sb.toString();
+    }
+
+    /** 电脑端回的是人看的网页时，从里面挑一句能读的话出来。 */
+    private String gateText(String body) {
+        if (body == null) return "电脑端没给画面";
+        if (body.contains("访问码")) return "要访问码：回设备页确认六位访问码，并在电脑端「设置 → 手机访问」里打开";
+        if (body.contains("允许手机访问")) return "电脑端没打开「允许手机访问」，在电脑上打开后重试";
+        String t = body.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+        return t.length() == 0 ? "电脑端没给画面" : t;
+    }
+
+    /** 把 Java 的网络异常翻成人话：用户要知道是「没连上」还是「电脑端不让看」。 */
+    private String humanError(Throwable e) {
+        String m = e == null ? "" : String.valueOf(e.getMessage());
+        String low = m.toLowerCase(Locale.US);
+        if (low.contains("failed to connect") || low.contains("connection refused")
+                || low.contains("econnrefused") || low.contains("no route to host")
+                || low.contains("network is unreachable")) {
+            return "连不上 " + host + ":" + port + "：电脑没开机、软件没运行，或手机不在同一个 Wi‑Fi";
+        }
+        if (low.contains("timed out") || low.contains("timeout")) {
+            return "等画面超时：电脑端有回应但没给图像，去「设置」里确认已允许远程观看";
+        }
+        if (low.contains("unable to resolve host") || low.contains("unknownhost")) {
+            return "地址解析不了：" + host;
+        }
+        return m.length() == 0 ? "连不上" : m;
     }
 
     private void fail(String msg) {
@@ -355,12 +395,27 @@ public class RemoteActivity extends Activity {
         runOnUiThread(new Runnable() {
             public void run() {
                 if (status != null) {
-                    status.setText(text.length() > 46 ? text.substring(0, 46) + "…" : text);
+                    status.setText(text.length() > 120 ? text.substring(0, 120) + "…" : text);
                     status.setTextColor(0xFFFF8A8A);
                 }
                 if (retry != null) retry.setVisibility(View.VISIBLE);
             }
         });
+    }
+
+    /** 底部提示条：说清楚「为什么点了没反应」，几秒后自己退回操作说明。 */
+    private void warn(String msg) {
+        if (hint == null) return;
+        final String back = "点一下是左键、拖动是移动";
+        hint.setText(msg.length() > 40 ? msg.substring(0, 40) + "…" : msg);
+        hint.setTextColor(0xFFFFC46B);
+        hint.postDelayed(new Runnable() {
+            public void run() {
+                if (hint == null) return;
+                hint.setText(back);
+                hint.setTextColor(0xFF9DB0C7);
+            }
+        }, 5000);
     }
 
     private static String readAll(InputStream in) {
@@ -504,7 +559,7 @@ public class RemoteActivity extends Activity {
     private void post(String body) {
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL("http://" + host + ":" + port + "/api/rd/input").openConnection();
+            c = (HttpURLConnection) new URL("http://" + host + ":" + port + "/api/rd/input" + query()).openConnection();
             c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setConnectTimeout(5000);
@@ -515,16 +570,30 @@ public class RemoteActivity extends Activity {
             os.close();
             int sc = c.getResponseCode();
             InputStream is = sc >= 400 ? c.getErrorStream() : c.getInputStream();
-            if (is != null) {
-                byte[] b = new byte[512];
-                while (is.read(b) > 0) {
+            String resp = is == null ? "" : readAll(is);
+            // 电脑端会在 200 里回 {"ok":false,"error":"…"}，别吞掉，否则用户以为手机失灵
+            if (resp.contains("\"ok\":false")) {
+                String msg = between(resp, "\"error\":\"", "\"");
+                if (msg == null || msg.length() == 0) msg = "电脑端没有接受这次操作";
+                if (!msg.equals(lastInputWarn)) {
+                    lastInputWarn = msg;
+                    warn(msg);
                 }
-                is.close();
+            } else {
+                lastInputWarn = null;
             }
         } catch (Throwable ignored) {
             // 输入发不出去不打断画面；下一次事件会自动重试
         } finally {
             if (c != null) c.disconnect();
         }
+    }
+
+    private static String between(String s, String a, String b) {
+        int i = s.indexOf(a);
+        if (i < 0) return null;
+        i += a.length();
+        int j = s.indexOf(b, i);
+        return j < 0 ? s.substring(i) : s.substring(i, j);
     }
 }

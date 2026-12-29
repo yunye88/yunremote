@@ -16,8 +16,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +33,103 @@ type inputWriter struct {
 }
 
 var rdIn = &inputWriter{}
+
+// selfIn 本机直出时的输入流：手机把事件 POST /api/rd/input?code=self 灌进来，
+// 这里在本进程里直接喂给 rd 的注入逻辑，不走通道。
+var selfIn = &inputWriter{}
+
+// wantSelf 判断这次请求要看的到底是谁：
+//   - code 为空 → 沿用配置里的对端（老界面不改也照旧）
+//   - code=self、code=本机识别码 → 本机直出（手机「控制这台电脑」走这条）
+//   - 其它 → 按识别码走通道
+func (a *App) wantSelf(raw string) (self bool, code string) {
+	code = strings.TrimSpace(raw)
+	if code == "" {
+		code = strings.TrimSpace(a.cfg.PeerCode)
+	}
+	if code == "" || strings.EqualFold(code, "self") || code == "本机" || sameCode(code, a.dev.Code) {
+		return true, code
+	}
+	return false, code
+}
+
+// serveSelfStream 本机当被控端：在同一个进程里跑一条 rd 画面流，不经通道、不用配对码。
+// 为什么加这条路：手机只能走 HTTP，它没有 QUIC 那套；而 /api/rd/stream 原来是「看着对端」，
+// 于是手机点「控制这台电脑」实际打的是桌面端配置里的另一台设备，次次落空。
+func (a *App) serveSelfStream(w http.ResponseWriter, r *http.Request, hello rd.Hello) {
+	a.mu.Lock()
+	rd.SetInputAllowed(a.cfg.RdInput)
+	a.mu.Unlock()
+
+	near, far := net.Pipe()
+	if !rd.Handle(rd.CmdScreen, far, a.logf) {
+		near.Close()
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "本机没打开「允许远程观看」"})
+		return
+	}
+	defer near.Close()
+
+	body, _ := json.Marshal(hello)
+	if _, err := near.Write(append(body, '\n')); err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "画面参数没送出去：" + err.Error()})
+		return
+	}
+	// 第一帧先拿到再写响应头：桌面端没抓到屏就直接给 JSON，别让手机卡在空白页
+	first, err := rd.ReadFrame(near)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "本机没抓到画面：" + err.Error()})
+		return
+	}
+	flusher, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(200)
+	writeFrame(w, first)
+	if flusher != nil {
+		flusher.Flush()
+	}
+	a.addRecord("观看", "本机", "", "开始", fmt.Sprintf("%d 宽 · %d 帧 · 质量 %d", hello.Width, hello.FPS, hello.Quality))
+	a.logf("远控：本机直出画面流已连通（%d 宽 / %d 帧 / 质量 %d）", hello.Width, hello.FPS, hello.Quality)
+
+	for {
+		frame, err := rd.ReadFrame(near)
+		if err != nil {
+			a.logf("远控：本机直出画面流结束（%v）", err)
+			return
+		}
+		writeFrame(w, frame)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+}
+
+// selfInput 把一组事件写进「本机直出」那条输入流，没有就现开一条。
+func (a *App) selfInput(evs []rd.Event) error {
+	selfIn.mu.Lock()
+	defer selfIn.mu.Unlock()
+	if selfIn.w == nil {
+		near, far := net.Pipe()
+		rd.SetInputAllowed(a.cfg.RdInput)
+		if !rd.Handle(rd.CmdInput, far, a.logf) {
+			near.Close()
+			return fmt.Errorf("本机没打开「允许操作」")
+		}
+		selfIn.w = near
+	}
+	for _, ev := range evs {
+		line, err := json.Marshal(ev)
+		if err != nil {
+			continue
+		}
+		if _, err := selfIn.w.Write(append(line, '\n')); err != nil {
+			_ = selfIn.w.Close()
+			selfIn.w = nil
+			return err
+		}
+	}
+	return nil
+}
 
 func (a *App) sendEvents(ctx context.Context, evs []rd.Event) error {
 	rdIn.mu.Lock()
@@ -109,6 +208,12 @@ func (a *App) registerRD(mux *http.ServeMux) {
 		}
 		if hello.Monitor < 0 {
 			hello.Monitor = 0
+		}
+
+		// 手机/网页问「看这台机器自己」时直接本机出画，省掉通道与配对码
+		if self, _ := a.wantSelf(r.URL.Query().Get("code")); self {
+			a.serveSelfStream(w, r, hello)
+			return
 		}
 
 		// 3.1：账号里登记着对端时，先确认这个账号有「观看」权限
@@ -202,6 +307,15 @@ func (a *App) registerRD(mux *http.ServeMux) {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "本机没打开「允许操作」，事件未发送"})
 			return
 		}
+		// 本机直出：事件直接注入本机，不经过账号权限那套
+		if self, _ := a.wantSelf(r.URL.Query().Get("code")); self {
+			if err := a.selfInput(evs); err != nil {
+				writeJSON(w, 200, map[string]any{"ok": false, "error": "本机注入失败：" + err.Error()})
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "n": len(evs)})
+			return
+		}
 		// 3.1：账号里管着对端时，动手必须有 control 权限
 		{
 			actx, acancel := context.WithTimeout(r.Context(), 6*time.Second)
@@ -224,6 +338,11 @@ func (a *App) registerRD(mux *http.ServeMux) {
 
 	// 显示器列表：主控端先问「你有哪些屏」，再在画面参数里指定第几块
 	mux.HandleFunc("GET /api/rd/monitors", func(w http.ResponseWriter, r *http.Request) {
+		if self, _ := a.wantSelf(r.URL.Query().Get("code")); self {
+			// 本机直出只有一块屏，交给被控端自己按主屏处理
+			writeJSON(w, 200, map[string]any{"ok": true, "monitors": []any{}})
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
 		tun, err := a.tun(ctx)
@@ -242,6 +361,7 @@ func (a *App) registerRD(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/rd/reset", func(w http.ResponseWriter, r *http.Request) {
 		rdIn.close()
+		selfIn.close()
 		writeJSON(w, 200, map[string]string{"result": "ok"})
 	})
 }

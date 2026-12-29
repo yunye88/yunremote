@@ -98,7 +98,7 @@ public class AccountActivity extends Activity {
         LinearLayout nodeCard = Ui.cardView(this, dark);
         TextView nn = Ui.label(this, "账号服务地址", 14.5f, Ui.text(dark), true);
         nodeCard.addView(nn);
-        TextView nh = Ui.label(this, "就是飞牛上那个账号服务的地址，例如 http://192.168.0.21:8090。外网用子域名时填 https://…:8443。",
+        TextView nh = Ui.label(this, "就是飞牛上那个账号服务的地址。内网一般填 http://192.168.0.21:8090；外网走子域名时端口是 8443，要 https://，填成 http://…:8443 会自动改成 https。",
                 12f, Ui.sub(dark), false);
         nh.setLineSpacing(Ui.dp(this, 3), 1f);
         LinearLayout.LayoutParams nhlp = new LinearLayout.LayoutParams(
@@ -117,13 +117,13 @@ public class AccountActivity extends Activity {
         sulp.topMargin = Ui.dp(this, 10);
         saveUrl.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                String u = urlField.getText().toString().trim();
+                String u = fixUrl(urlField.getText().toString());
                 if (!u.startsWith("http://") && !u.startsWith("https://")) {
                     toast("地址要以 http:// 或 https:// 开头");
                     return;
                 }
-                while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
                 Store.setAcctUrl(AccountActivity.this, u);
+                urlField.setText(u);
                 toast("地址已保存");
                 paint();
             }
@@ -466,8 +466,25 @@ public class AccountActivity extends Activity {
         void ok(JSONObject r);
     }
 
+    /**
+     * 地址纠偏：8443 是账号服务的 TLS 口，填成 http:// 会在握手阶段就被断开，
+     * 看起来像「地址输了也进不去」。这里按端口把协议自动改对，顺手去掉结尾的斜杠。
+     */
+    static String fixUrl(String raw) {
+        String u = raw == null ? "" : raw.trim();
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        if (u.length() == 0) return u;
+        if (!u.startsWith("http://") && !u.startsWith("https://")) u = "http://" + u;
+        String lower = u.toLowerCase(java.util.Locale.US);
+        boolean tlsPort = lower.endsWith(":8443") || lower.contains(":8443/");
+        if (tlsPort && lower.startsWith("http://")) {
+            u = "https://" + u.substring(7);
+        }
+        return u;
+    }
+
     private void call(final String path, final JSONObject payload, final String token, final Done onOk) {
-        final String base = Store.acctUrl(this);
+        final String base = fixUrl(Store.acctUrl(this));
         if (base.length() == 0) {
             toast("先填账号服务地址");
             return;
@@ -504,17 +521,17 @@ public class AccountActivity extends Activity {
                                 if (st >= 200 && st < 300) {
                                     onOk.ok(o);
                                 } else {
-                                    info(o.optString("error", "请求失败（HTTP " + st + "）"));
+                                    info(o.optString("error", "请求失败（HTTP " + st + "）" + brief(text)));
                                 }
                             } catch (Exception e) {
-                                info("返回内容看不懂（HTTP " + st + "）");
+                                info("请求失败（HTTP " + st + "）" + brief(text));
                             }
                         }
                     });
                 } catch (final Exception e) {
                     runOnUiThread(new Runnable() {
                         public void run() {
-                            info("连不上账号服务：" + e.getMessage());
+                            info(netError(base, e));
                         }
                     });
                 } finally {
@@ -522,6 +539,31 @@ public class AccountActivity extends Activity {
                 }
             }
         }).start();
+    }
+
+    /** 取返回体头一小段，用于把「HTTP 503」这种干巴巴的状态补成能看懂的一句。 */
+    private static String brief(String text) {
+        if (text == null) return "";
+        String t = text.replaceAll("\\s+", " ").trim();
+        if (t.length() == 0) return "";
+        return " · " + (t.length() > 90 ? t.substring(0, 90) + "…" : t);
+    }
+
+    /** 网络异常翻人话：区分「连不上」「证书不对」「超时」。 */
+    private static String netError(String base, Exception e) {
+        String m = e == null ? "" : String.valueOf(e.getMessage());
+        String low = m.toLowerCase(java.util.Locale.US);
+        if (low.contains("failed to connect") || low.contains("connection refused")
+                || low.contains("unreachable") || low.contains("no route")) {
+            return "连不上 " + base + "：地址/端口不对，或手机和它不在同一个网络";
+        }
+        if (low.contains("ssl") || low.contains("certificate") || low.contains("handshake")) {
+            return "TLS 握手失败：" + base + "。8443 请用 https://，8090 用 http://";
+        }
+        if (low.contains("timed out") || low.contains("timeout")) {
+            return "等回应超时：" + base + "（对方没在 6 秒内接下连接）";
+        }
+        return "连不上账号服务：" + base + " · " + m;
     }
 
     private String version() {
