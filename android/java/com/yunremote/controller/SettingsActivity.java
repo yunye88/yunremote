@@ -554,7 +554,8 @@ public class SettingsActivity extends Activity {
             }
         }, new Net.Err() {
             public void run(String m) {
-                if (!auto) updateState.setText("检查失败：" + m);
+                updateState.setText(auto ? "没连上 GitHub，点右边手动再查" : "检查失败：" + m);
+                updateState.setTextColor(Ui.sub(dark));
             }
         });
     }

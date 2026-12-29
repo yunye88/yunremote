@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
     /** 账号目录里的设备名（服务端 /api/devices），只用来在标题下写「目录里有几台、叫什么」。 */
     private final List<String> dirNames = new ArrayList<String>();
     private boolean dirLoaded = false;
+    private boolean dirError = false;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -325,7 +326,7 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         sb.append("账号 ").append(Store.acctUser(this)).append(" · ");
         if (!dirLoaded) {
-            sb.append("正在读取账号目录…");
+            sb.append(dirError ? "账号目录没读到（节点连不上）" : "正在读取账号目录…");
         } else if (dirNames.isEmpty()) {
             sb.append("目录里还没有绑定设备（在电脑端用绑定码挂到这个账号下）");
         } else {
@@ -451,12 +452,13 @@ public class MainActivity extends Activity {
                 dirNames.clear();
                 dirNames.addAll(next);
                 dirLoaded = true;
+                dirError = false;
                 refreshDevices();
             }
         }, new Net.Err() {
             public void run(String m) {
-                // 目录读不到不算错，别把登录状态也顶掉；标题行会写「正在读取」或旧的缓存结果
-                if (dirLoaded) return;
+                // 目录读不到不算错，别把登录状态也顶掉；标题行会写「账号目录没读到」
+                dirError = true;
                 if (deviceBox == null) return;
                 refreshDevices();
             }
