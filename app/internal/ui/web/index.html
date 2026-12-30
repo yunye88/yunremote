@@ -378,7 +378,7 @@
   /* ---------- 全屏工作区（远控画面 / 文件） ---------- */
   .ws{position:fixed; inset:0; z-index:30; background:var(--bg); display:flex; flex-direction:column}
   .wstop{
-    display:flex; align-items:center; gap:12px; padding:10px 18px; flex:none;
+    display:flex; align-items:center; gap:12px; padding:10px 18px; flex:none; flex-wrap:wrap;
     border-bottom:1px solid var(--line); background:var(--bg2);
   }
   .wstop b{font-size:15px}
@@ -1376,6 +1376,7 @@
     $('#rdKeys').hidden = mode !== 'control';
     $('#rdStop').textContent = '停止画面';
     $('#rdQ').value = String(state.cfg.rd_quality || 75);
+    await loadMonitors();
     show('remote');
     $('#rdPh').textContent = '正在连对方桌面…'; $('#rdPh').hidden = false;
     $('#rdImg').style.display = 'none';
@@ -1402,6 +1403,21 @@
   function startByMode(){
     if(($('#rdMode').value || 'hd') === 'hd') startHD();
     else startViewer();
+  }
+
+  // 显示器与声音设备：由被控端的 /api/media/caps 决定（多屏的人能选第几块屏）
+  async function loadMonitors(){
+    try {
+      const r = await api('/api/media/caps');
+      const sel = $('#rdMon');
+      if(r && Array.isArray(r.monitors) && r.monitors.length && sel){
+        const cur = sel.value;
+        sel.innerHTML = r.monitors.map(m=>
+          '<option value="' + m.index + '">' + (m.label || ('屏 ' + (m.index + 1))) + '</option>').join('');
+        if([].some.call(sel.options, o=> o.value === cur)) sel.value = cur;
+      }
+      audioDevs = (r && r.audio) || [];
+    } catch(e) {}
   }
 
   async function startHD(){
