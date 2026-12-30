@@ -56,8 +56,13 @@ public class RemoteActivity extends Activity {
     private volatile float lastNx = 0.5f, lastNy = 0.5f;
     private volatile long lastMoveAt = 0;
     private boolean rightBtn = false;
+    private volatile int failCount = 0;
+    private volatile long lastPostWarnAt = 0;
+    private volatile boolean lockHintOn = false;
 
     private final LinkedBlockingQueue<String> outbox = new LinkedBlockingQueue<String>(QUEUE);
+    private final java.util.concurrent.atomic.AtomicBoolean uiPending =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     @Override
     protected void onCreate(Bundle b) {
@@ -83,6 +88,62 @@ public class RemoteActivity extends Activity {
         build();
         startSender();
         startStream();
+        startLockWatch();
+    }
+
+    /**
+     * 隔几秒问一次电脑端有没有锁屏。
+     * 锁屏时抓屏受限：画面会冻住、点屏幕也不会有反应，用户只会觉得「这软件坏了」。
+     * 与其让他猜，不如直接在这里说清楚。
+     */
+    private void startLockWatch() {
+        final android.os.Handler h = new android.os.Handler(getMainLooper());
+        final Runnable tick = new Runnable() {
+            public void run() {
+                if (!alive) return;
+                new Thread(new Runnable() {
+                    public void run() {
+                        if (!alive) return;
+                        final boolean locked = probeLocked();
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                if (!alive || hint == null) return;
+                                if (locked && !lockHintOn) {
+                                    lockHintOn = true;
+                                    hint.setVisibility(View.VISIBLE);
+                                    hint.setText("电脑已锁屏：到电脑上解锁后画面会自动恢复");
+                                    hint.setTextColor(0xFFFFC46B);
+                                } else if (!locked && lockHintOn) {
+                                    lockHintOn = false;
+                                    if (inputOn) {
+                                        hint.setText("点一下是左键、拖动是移动");
+                                        hint.setTextColor(0xFF9DB0C7);
+                                    }
+                                }
+                            }
+                        });
+                    }
+                }, "rd-lock").start();
+                if (alive) h.postDelayed(this, 7000);
+            }
+        };
+        h.postDelayed(tick, 6000);
+    }
+
+    /** 电脑端 /api/rd/info 里的 locked 字段；拿不到就当没锁（不要误报）。 */
+    private boolean probeLocked() {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL("http://" + host + ":" + port + "/api/rd/info").openConnection();
+            c.setConnectTimeout(2500);
+            c.setReadTimeout(2500);
+            String body = readAll(c.getInputStream());
+            return body.contains("\"locked\":true");
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     private void immersive() {
@@ -269,7 +330,7 @@ public class RemoteActivity extends Activity {
         HttpURLConnection conn = null;
         try {
             String u = "http://" + host + ":" + port + "/api/rd/stream" + query()
-                    + "&w=" + width + "&q=70&fps=12";
+                    + "&w=" + width + "&q=72&fps=15";
             conn = (HttpURLConnection) new URL(u).openConnection();
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(20000);
@@ -318,6 +379,7 @@ public class RemoteActivity extends Activity {
                 bw = bmp.getWidth();
                 bh = bmp.getHeight();
                 seen++;
+                failCount = 0; // 收到帧就说明链路是通的，重连计数清零
                 final int fps;
                 long now = System.currentTimeMillis();
                 if (now - tickAt >= 1000) {
@@ -327,23 +389,33 @@ public class RemoteActivity extends Activity {
                 } else {
                     fps = -1;
                 }
+                // 上一帧还没画到屏幕上就直接丢掉这帧：手机解码慢的时候，
+                // 排队等 UI 线程只会让画面越拖越旧，最后看起来像卡死。
+                if (!uiPending.compareAndSet(false, true)) {
+                    bmp.recycle();
+                    continue;
+                }
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        if (!alive) {
-                            bmp.recycle();
-                            return;
-                        }
-                        screen.setImageBitmap(bmp);
-                        if (hint != null && hint.getVisibility() == View.VISIBLE && bw > 0) {
-                            hint.postDelayed(new Runnable() {
-                                public void run() {
-                                    if (hint != null) hint.setVisibility(View.GONE);
-                                }
-                            }, 3200);
-                        }
-                        if (fps >= 0 && status != null) {
-                            status.setText(fps + " 帧/秒 · " + bw + "×" + bh);
-                            status.setTextColor(0xFF7BE0A0);
+                        try {
+                            if (!alive) {
+                                bmp.recycle();
+                                return;
+                            }
+                            screen.setImageBitmap(bmp);
+                            if (hint != null && hint.getVisibility() == View.VISIBLE && bw > 0) {
+                                hint.postDelayed(new Runnable() {
+                                    public void run() {
+                                        if (hint != null) hint.setVisibility(View.GONE);
+                                    }
+                                }, 3200);
+                            }
+                            if (fps >= 0 && status != null) {
+                                status.setText(fps + " 帧/秒 · " + bw + "×" + bh);
+                                status.setTextColor(0xFF7BE0A0);
+                            }
+                        } finally {
+                            uiPending.set(false);
                         }
                     }
                 });
@@ -390,7 +462,7 @@ public class RemoteActivity extends Activity {
             return tip;
         }
         if (low.contains("timed out") || low.contains("timeout")) {
-            return "等画面超时：电脑端有回应但没给图像，去「设置」里确认已允许远程观看";
+            return "等画面超时：电脑可能已锁屏/关屏，或「允许远程观看」没打开；到电脑上解锁后再点重试";
         }
         if (low.contains("unable to resolve host") || low.contains("unknownhost")) {
             return "地址解析不了：" + host;
@@ -407,6 +479,24 @@ public class RemoteActivity extends Activity {
                     status.setTextColor(0xFFFF8A8A);
                 }
                 if (retry != null) retry.setVisibility(View.VISIBLE);
+                // 断流自动重连：抓屏偶发失败、Wi-Fi 抖一下不该让用户手动点。
+                // 连续失败就拉长间隔，避免在电脑端明显有问题时疯狂重试。
+                if (!alive) return;
+                failCount++;
+                final int n = failCount;
+                long wait = Math.min(30000L, 2500L * n);
+                retry.postDelayed(new Runnable() {
+                    public void run() {
+                        if (!alive) return;
+                        if (retry == null || retry.getVisibility() != View.VISIBLE) return;
+                        retry.setVisibility(View.GONE);
+                        if (status != null) {
+                            status.setText("自动重连（第 " + n + " 次）…");
+                            status.setTextColor(0xFF9DB0C7);
+                        }
+                        restart();
+                    }
+                }, wait);
             }
         });
     }
@@ -463,7 +553,12 @@ public class RemoteActivity extends Activity {
     // ---------------- 触摸与键鼠 ----------------
 
     private boolean touch(View v, MotionEvent e) {
-        if (!inputOn || bw <= 0 || bh <= 0) return false;
+        if (!inputOn) return false;
+        if (bw <= 0 || bh <= 0) {
+            // 还没收到任何一帧：点了当然没反应，说清楚，别让人以为手机坏了
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) warn("还没收到画面，等电脑端出图后再点");
+            return false;
+        }
         float vw = v.getWidth();
         float vh = v.getHeight();
         if (vw <= 0 || vh <= 0) return false;
@@ -501,27 +596,79 @@ public class RemoteActivity extends Activity {
 
     private void keyboard() {
         if (!inputOn) return;
+        LinearLayout box = Ui.column(this);
+        int pad = Ui.dp(this, 14);
+        box.setPadding(pad, pad, pad, pad);
+
         final EditText e = new EditText(this);
-        e.setHint("要打在电脑上的字");
+        e.setHint("要打在电脑上的字（打完点「发送」）");
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        e.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        e.setMinLines(2);
+        e.setGravity(Gravity.TOP);
+        box.addView(e);
+
+        LinearLayout sendRow = Ui.row(this);
+        sendRow.setGravity(Gravity.END);
+        TextView sendBtn = pill("发送");
+        sendBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String s = e.getText().toString();
+                if (s.length() == 0) return;
+                send("{\"t\":\"txt\",\"s\":" + quote(s) + "}");
+                e.setText("");
+            }
+        });
+        sendRow.addView(sendBtn);
+        LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        srp.topMargin = Ui.dp(this, 8);
+        box.addView(sendRow, srp);
+
+        // 常用键：受控端没有实体键盘，退格、方向键这些手机上根本发不出来
+        addKeyRow(box, new String[]{"Esc", "Tab", "退格", "回车"});
+        addKeyRow(box, new String[]{"Ctrl+C", "Ctrl+V", "Ctrl+A", "Ctrl+Z"});
+        addKeyRow(box, new String[]{"←", "↑", "↓", "→"});
+
         new AlertDialog.Builder(this)
-                .setTitle("发送文字")
-                .setView(e)
-                .setPositiveButton("发送", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
-                        String s = e.getText().toString();
-                        if (s.length() == 0) return;
-                        send("{\"t\":\"txt\",\"s\":" + quote(s) + "}");
-                    }
-                })
-                .setNeutralButton("回车键", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
-                        send("{\"t\":\"k\",\"k\":\"Enter\"}");
-                    }
-                })
-                .setNegativeButton("取消", null)
+                .setTitle("键盘")
+                .setView(box)
+                .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    /** 一排按键：标签 -> 发给电脑端的键名。 */
+    private void addKeyRow(LinearLayout box, String[] keys) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = Ui.dp(this, 8);
+        for (String k : keys) {
+            TextView t = pill(k);
+            final String key = vkName(k);
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    send("{\"t\":\"k\",\"k\":" + quote(key) + "}");
+                }
+            });
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) t.getLayoutParams();
+            lp.weight = 1f;
+            lp.width = 0;
+            t.setLayoutParams(lp);
+            row.addView(t);
+        }
+        box.addView(row, rlp);
+    }
+
+    /** 界面上的标签翻译成电脑端认识的键名。 */
+    private String vkName(String label) {
+        if (label.equals("退格")) return "Backspace";
+        if (label.equals("回车")) return "Enter";
+        if (label.equals("←")) return "Left";
+        if (label.equals("↑")) return "Up";
+        if (label.equals("↓")) return "Down";
+        if (label.equals("→")) return "Right";
+        return label; // Esc / Tab / Ctrl+C … 电脑端直接认
     }
 
     private String quote(String s) {
@@ -548,7 +695,14 @@ public class RemoteActivity extends Activity {
                     } catch (InterruptedException e) {
                         return;
                     }
-                    post("[" + body + "]");
+                    // 把此刻已经排队的事件一起带走：一次 HTTP 发一串事件，
+                    // 否则每个触摸点一请求，点快了就排队，手感就是「点了半天没反应」。
+                    StringBuilder sb = new StringBuilder(body);
+                    String more;
+                    while (sb.length() < 1800 && (more = outbox.poll()) != null) {
+                        sb.append(',').append(more);
+                    }
+                    post("[" + sb + "]");
                 }
             }
         }, "rd-input");
@@ -570,8 +724,8 @@ public class RemoteActivity extends Activity {
             c = (HttpURLConnection) new URL("http://" + host + ":" + port + "/api/rd/input" + query()).openConnection();
             c.setRequestMethod("POST");
             c.setDoOutput(true);
-            c.setConnectTimeout(5000);
-            c.setReadTimeout(5000);
+            c.setConnectTimeout(3000);
+            c.setReadTimeout(3000);
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             OutputStream os = c.getOutputStream();
             os.write(body.getBytes("UTF-8"));
@@ -590,8 +744,14 @@ public class RemoteActivity extends Activity {
             } else {
                 lastInputWarn = null;
             }
-        } catch (Throwable ignored) {
-            // 输入发不出去不打断画面；下一次事件会自动重试
+        } catch (Throwable e) {
+            // 发不出去要吭声：以前这里静默吞掉，用户只觉得「点了没反应」。
+            // 限流一下，网络抖动时不刷屏。
+            long now = System.currentTimeMillis();
+            if (now - lastPostWarnAt > 4000) {
+                lastPostWarnAt = now;
+                warn("操作没送到电脑端：连不上 " + host + ":" + port);
+            }
         } finally {
             if (c != null) c.disconnect();
         }

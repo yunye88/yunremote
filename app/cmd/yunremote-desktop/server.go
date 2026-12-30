@@ -60,6 +60,9 @@ func NewApp() *App {
 	a.client = core.NewClient(cfg.Hub, cfg.Token, cfg.DialCode(dev.Code), a.logf)
 	a.net = newNetCore(a.logf)
 	a.client.SetMeshRunning(a.net.Running)
+	// 进程一起来就把「允许操作」同步给 rd 包：否则 /api/rd/info 先被问到时会报 false，
+	// 界面标成「只看画面」，人一进来点屏幕就完全没反应。
+	rd.SetInputAllowed(cfg.RdInput)
 	return a
 }
 
@@ -292,6 +295,8 @@ func (a *App) Routes() http.Handler {
 		a.mu.Lock()
 		a.cfg = in
 		a.mu.Unlock()
+		// 「允许操作」开关一改就即时生效，别等下一次画面流建立才同步
+		rd.SetInputAllowed(in.RdInput)
 		if err := in.Save(); err != nil {
 			writeJSON(w, 500, map[string]string{"error": "保存失败：" + err.Error()})
 			return

@@ -38,6 +38,31 @@ var rdIn = &inputWriter{}
 // 这里在本进程里直接喂给 rd 的注入逻辑，不走通道。
 var selfIn = &inputWriter{}
 
+// 本机直出画面流同一时刻只留一条：手机断线重连时，旧的那条还在重试抓屏，
+// 两条同时抢 GDI 会把单帧耗时拖上去，越拖越抓不到，看起来就是一直掉线。
+var selfScreen struct {
+	mu   sync.Mutex
+	cur  net.Conn
+}
+
+// claimSelfScreen 新流上来时踢掉旧的，返回一个「收工时把自己摘掉」的函数。
+func claimSelfScreen(c net.Conn) (release func()) {
+	selfScreen.mu.Lock()
+	old := selfScreen.cur
+	selfScreen.cur = c
+	selfScreen.mu.Unlock()
+	if old != nil {
+		_ = old.Close() // 旧流的 serveScreen 会因写失败自己退出
+	}
+	return func() {
+		selfScreen.mu.Lock()
+		if selfScreen.cur == c {
+			selfScreen.cur = nil
+		}
+		selfScreen.mu.Unlock()
+	}
+}
+
 // wantSelf 判断这次请求要看的到底是谁：
 //   - code 为空 → 沿用配置里的对端（老界面不改也照旧）
 //   - code=self、code=本机识别码 → 本机直出（手机「控制这台电脑」走这条）
@@ -68,6 +93,7 @@ func (a *App) serveSelfStream(w http.ResponseWriter, r *http.Request, hello rd.H
 		return
 	}
 	defer near.Close()
+	defer claimSelfScreen(near)()
 
 	body, _ := json.Marshal(hello)
 	if _, err := near.Write(append(body, '\n')); err != nil {
@@ -183,6 +209,9 @@ func (a *App) registerRD(mux *http.ServeMux) {
 			"fps":        cfg.RdFPS,
 			"quality":    cfg.RdQuality,
 			"input_alwd": rd.InputAllowed(),
+			// 锁屏/未登录时 GDI 抓不到用户桌面，手机那边只会看到画面冻住、点什么都没反应。
+			// 把这个状态给客户端，让它能直接告诉用户「去电脑上解锁」。
+			"locked": !rd.UserDesktopAvailable(),
 		})
 	})
 

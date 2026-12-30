@@ -14,6 +14,17 @@ func grabScreen(int) (*image.RGBA, error) {
 	return nil, fmt.Errorf("这台机器不支持被远控（只有 Windows 桌面端能当被控端）")
 }
 
+// GrabOnce 单帧截图，非 Windows 端直接报错。
+func GrabOnce(x, y, w, h int) (*image.RGBA, error) {
+	return nil, fmt.Errorf("这台机器不支持截屏（只有 Windows 桌面端能当被控端）")
+}
+
+// PrimarySize 非 Windows 端给个占位值，鼠标注入本来也不可用。
+func PrimarySize() (int, int) { return 1920, 1080 }
+
+// UserDesktopAvailable 非 Windows 端没有桌面会话概念，恒为 true。
+func UserDesktopAvailable() bool { return true }
+
 func monitors() []Monitor {
 	return []Monitor{{Index: 0, Name: "none", Label: "无显示器", Primary: true}}
 }
