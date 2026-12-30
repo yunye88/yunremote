@@ -39,6 +39,7 @@ type meshView struct {
 	Reachable     bool     `json:"reachable"`
 	Running       bool     `json:"running"`
 	PanelOnline   bool     `json:"panel_online"`
+	Local         map[string]any `json:"local,omitempty"`
 }
 
 // hubMeshClient 是 NAS 面板 /api/mesh/client 的响应。
@@ -65,6 +66,37 @@ func (a *App) meshInfo(ctx context.Context) meshView {
 	}
 	if v.LanIP != "" {
 		v.Target = fmt.Sprintf("http://%s:%d", v.LanIP, v.Port)
+	}
+
+	// 5.0：本机已经是核心模块的一员时，凭据直接用本地这份（由账号服务下发），
+	// 不再依赖 NAS 面板，也不再要求 NAS 与桌面端版本一致。
+	if a.net != nil {
+		st := a.net.State()
+		v.Local = map[string]any{
+			"running":    st.Running,
+			"vip":        st.IPv4,
+			"mode":       st.Mode,
+			"core_ready": st.CoreReady,
+			"last_error": st.LastError,
+			"net_ready":  st.NetReady,
+			"uptime":     st.Uptime,
+		}
+		if p := a.net.Profile(); strings.TrimSpace(p.NetworkName) != "" {
+			v.OK = true
+			v.NetworkName = p.NetworkName
+			v.NetworkSecret = p.NetworkSecret
+			v.IPv4 = p.IPv4
+			v.ExportCIDR = p.ExportCIDR
+			v.Peers = p.Peers
+			v.TOML = p.TOML("我的设备")
+			v.Hint = "本机已是核心模块的一员；远控与文件优先走这张网。"
+			v.Running = st.Running
+			v.PanelOnline = true
+			if probeLocal(8899) {
+				v.Reachable = true
+			}
+			return v
+		}
 	}
 
 	base := strings.TrimRight(cfg.Hub, "/")
@@ -184,6 +216,18 @@ func (a *App) meshSummary() map[string]any {
 	}
 	if v.OK {
 		out["network"] = v.NetworkName
+	}
+	// 5.0：核心模块状态（组网是否在跑、本机虚拟 IP）
+	if a.net != nil {
+		st := a.net.State()
+		out["core"] = map[string]any{
+			"running":    st.Running,
+			"vip":        st.IPv4,
+			"mode":       st.Mode,
+			"core_ready": st.CoreReady,
+			"last_error": st.LastError,
+			"net_ready":  st.NetReady,
+		}
 	}
 	return out
 }

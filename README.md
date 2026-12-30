@@ -20,11 +20,28 @@
 
 标志是一朵云加一朵远处的云：主云用一条三次贝塞尔闭合成「单峰 + 左肩 + 平底圆角」的干净轮廓（不是几个圆拼出来的，所以缩到 16px 也不糊），竖向白→淡蓝体积渐变、左上柔光、底部接触暗部、下面一层深蓝柔影；远端那朵小云按 0.62 倍缩到右上角、60% 白，靠大小和深浅拉开前后关系，缩到小尺寸时它自然淡出，不另外改几何。品牌色用 Apple 系统色（#54B8FF → #0A6BE8 → #0A56C4），底色是超椭圆连续圆角。桌面图标、窗口图标、界面品牌区、手机 App 图标、README 里的横版标志都是同一套几何（`tools/make_icon.py` 一次生成）。
 
+## 5.0.0 变化
+
+> 这一版只换底层分层，界面与操作路径保持 4.2.1 不变。
+
+<p align="center"><img src="assets/architecture-5.0.png" width="900" alt="雲远程 5.0 架构"></p>
+
+- **组网变成核心模块**：`core/` 拆成四个包——`profile`（组网凭据：网名 / 密钥 / 本机虚拟 IP / 宣告网段，仍落盘 `mesh.json`，升级不换网）、`mesh`（EasyTier 2.7 内核托管，Linux 放行脚本与 Windows 虚拟网卡各一个平台钩子）、`route`（拨号策略：先直连，失败回落中继）、`bus`（功能挂载总线）
+- **飞牛端的账号管理兼任入网准入**：账号服务新增 `/api/net/profile`、`/api/net/enroll`、`/api/net/admit`、`/api/net/state`。设备登录后报识别码领取凭据，账号服务按设备簿判定该不该发、并分配属于它的虚拟 IP；凭据的权威副本从此在账号库里
+- **远控 / 文件 / 剪贴板变成挂上去的功能模块**：`feature/` 用 `Mount` 把它们按优先级注册进 `core/bus`，关掉某个功能，核心与组网照常运行
+- **界面独立成层**：桌面内嵌页、安卓原生页、飞牛管理台只管发指令、读状态；`/api/mesh`、`/api/state` 等字段原样保留，前端不跟着改
+- **清掉 WireGuard 那条备选组网**：删 `hub/wireguard.go`、`/api/wg/client`、`/api/wg/server`、配置里的 WG 字段与相关测试，配对码用的 `randomDigits` 移入 `hub/util.go`
+- **桌面安装包自带组网内核**：`easytier-core.exe`、`wintun.dll`，以及它直接依赖的 `Packet.dll` 和 `WinDivert64.sys`
+- **入网不再需要管理员（5.0 的重头戏）**：Windows 建虚拟网卡必须有管理员权限，以前只能右键提权、每次开机被 UAC 拦一次。现在安装包会注册一个本机服务 `yunremote-mesh`（显示名「雲远程组网内核」、开机自启、以 SYSTEM 身份跑），提权只在安装时一次；桌面端通过 `127.0.0.1:18667` 的本机接口指挥它起停内核、换凭据，令牌在 `C:\ProgramData\YunRemote\mesh-token.txt`。服务不可用（比如绿色免安装运行）时自动退回本进程模式，界面照实提示需要管理员
+- **服务只认账号下发的凭据**：服务侧不会自己造一张网，没有凭据就报「还没有组网凭据，请先登录账号领取」，免得每台机器各挂一张孤立网、看着入网了谁也连不上
+- **一份部署路径**：删掉 `packaging/*.service` 与 `tools/deploy_*.py` 那两套手工部署脚本（和安装包并存最容易踩「改了没生效」），飞牛侧统一走 fpk 应用包
+- 产物：`YunRemote-Setup-5.0.0.exe`、`yunremote-5.0.0.fpk`；安卓端仍是 4.2.1 的包（安卓接入准入排在 5.1.0，5.0 期间不换网，存量 APK 照常能用）
+
 ## 安装
 
 ### Windows
 
-下载 [`YunRemote-Setup-4.2.1.exe`](https://github.com/yunye88/yunremote/releases/download/v4.2.1/YunRemote-Setup-4.2.1.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，不需要管理员权限，安装与运行界面全中文。
+下载 [`YunRemote-Setup-5.0.0.exe`](https://github.com/yunye88/yunremote/releases/download/v5.0.0/YunRemote-Setup-5.0.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，安装与运行界面全中文。安装时会问一次管理员权限——这一次是给「组网内核」注册本机服务（`yunremote-mesh`），装完开关组网就不再需要提权，也不会再弹 UAC。
 
 装完只有一个图标：**雲远程**。双击它 ——
 
@@ -43,7 +60,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 
 ### 飞牛 NAS（fnOS）
 
-应用中心 → 手动安装 → 选 `yunremote-4.2.1.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
+应用中心 → 手动安装 → 选 `yunremote-5.0.0.fpk`。包没上架商店，属于第三方未签名包，安装时会弹一次安全提示，点继续即可。
 
 装完的效果：
 
@@ -59,7 +76,7 @@ powershell -ExecutionPolicy Bypass -File tools\no_shortcut_arrow.ps1 -Restore  #
 命令行安装（没有图形界面时）：
 
 ```bash
-sudo appcenter-cli install-fpk yunremote-4.2.1.fpk -v 3
+sudo appcenter-cli install-fpk yunremote-5.0.0.fpk -v 3
 sudo appcenter-cli start yunremote
 ```
 
@@ -255,12 +272,14 @@ python tools\build_android.py                      # 出 dist\YunRemote-<ver>-an
 飞牛应用包要装到机器上时，在 NAS 上打一次包（会补 checksum）：
 
 ```bash
-tar -xzf yunremote-4.2.1.fpk -C /tmp/ypkg
+tar -xzf yunremote-5.0.0.fpk -C /tmp/ypkg
 fnpack build -d /tmp/ypkg --nosign          # 出 /tmp/yunremote.fpk
 sudo appcenter-cli install-fpk /tmp/yunremote.fpk -v 3
 ```
 
 ## 版本变化
+
+- **5.0.0**：**按「组网是核心、飞牛管账号与准入、功能挂在总线上、界面独立」重切分层，界面与操作路径不变**。① 新建 `core/` 模块：`profile`（凭据权威副本，落盘 `mesh.json`，升级不换网）、`mesh`（EasyTier 内核托管 + 平台钩子；新增 `NoGenerate`，没有凭据时不自己造网）、`route`（先直连、失败回落中继）、`bus`（功能挂载总线）。② 新建 `feature/` 模块：远控 / 文件 / 剪贴板按优先级 10/10/20 挂进总线，关掉一个功能不影响核心与组网。③ 飞牛账号服务兼任入网准入：新增 `GET /api/net/profile`、`POST /api/net/enroll`、`GET /api/net/admit`、`GET /api/net/state`（全部要登录），按设备簿判定该不该发凭据并分配虚拟 IP，新增 `-lan-cidr`（默认 `192.168.0.0/24`）。④ **Windows 入网服务化**：新增 `yunremote-mesh`（本机服务，显示名「雲远程组网内核」，开机自启、SYSTEM 身份），安装包提权一次即注册，桌面端经 `127.0.0.1:18667` 指挥起停与换凭据（令牌在 `C:\ProgramData\YunRemote\mesh-token.txt`）；服务不可用则退回本进程模式。⑤ `hub` 侧 `mesh.go` 改为 `core/mesh` 薄封装（`/api/mesh` 四个端点字段不变），桌面端 `Config.MeshOn` 不再带 `omitempty`（关掉之后不会被默认值改回开）、首次安装默认入网。⑥ 清理：删 `hub/meshnet.go`、`hub/wireguard.go`、`/api/wg/*`、WG 配置字段与其测试、`packaging/*.service`、`tools/deploy_fnos.py`、`tools/deploy_node.py`。⑦ 修掉三处真问题：`Manager.Start()` 持锁调自身加锁方法导致自死锁；`easytier-core` 缺 `Packet.dll` 报 `0xc0000135`；组网开关失败时 `MeshOn` 不回滚。⑧ 实测（本机 + 飞牛）：普通用户装完即入网——`et_1` TUN `10.144.144.52`、`ping 10.144.144.1` 通、`/api/mesh` 报 `running/net_ready`、开关双向验证通过；飞牛 fpk 升到 5.0.0 后账号服务 `/api/net/*` 就绪，网名仍 `yunremote-5aad4ece`、账号库未动。⑨ 三端产物：`YunRemote-Setup-5.0.0.exe`、`yunremote-5.0.0.fpk`；安卓端本次不动（接准入放到 5.1.0，避免存量 APK 因换网失联）。
 
 - **4.2.1**：**桌面端与飞牛节点管理台按同一套「登录 → 设备 → 详情 → 设置」重排，三端归一**。① 桌面端（Windows）：登录门留下账号 + 口令这一屏，下面小字「注册新账号 / 忘记口令？用恢复码找回」，页脚补上「v4.2.1 · 作者：雲晔 · GitHub」；登录进去后左导航从四格（远程协助 / 设备列表 / 账户 / 设置）收成三格（设备 / 账户 / 设置），原来的「远程协助」整页撤掉——本机识别码、访问码、改访问码挪到设备页顶上一条「本机」卡，连别人的入口留在设备页的「识别码」分段（输入 8 位码 + 桌面控制 / 桌面观看 / 远程文件三选一），中栏是账号名下设备，右栏点开是这台设备的识别码、访问码、在线状态与三个操作入口 + 操作记录。② 桌面端设置页补两项：外观（跟随系统 / 深色 / 浅色，只存本机）、存储（日志路径、本次运行日志行数、一键清理日志；新增 POST /api/logs/clear，只删日志文件与内存日志，账号令牌与设备目录不碰）。③ 飞牛节点管理台：把原来平铺的八格（概览 / 成员 / 设备 / 授权 / 会话 / 审计 / 数据 / 设置）收成三格——设备（节点概览 + 账号名下设备 + 点一台进详情：识别码、平台、归属、最后在线、来源 IP、绑定时间、按设备的授权表、解绑）、账户（成员列表与建号、改角色、停用、重置口令、补发恢复码）、设置（节点名 / 审计保留 / 自助注册、管理员口令、账号库与备份、登录会话、审计、关于含命令行兜底提示）；登录页补「注册新账号」与「忘记口令 · 用恢复码找回」，页脚写版本与作者；成员节点仍只有「节点 / 设置」两格。④ 修掉管理台「补发恢复码」打到旧路径的问题，改用 POST /api/admin/users/{id}/recovery。⑤ 版本 4.2.1，三端产物：YunRemote-Setup-4.2.1.exe、YunRemote-4.2.1-android.apk、yunremote-4.2.1.fpk。
 - **4.2.0**：**手机端按「登录 → 我的设备 → 详情 → 设置」重排，把首页那堆卡片拆干净**。① 起因：4.1.3 的首页把品牌区、未登录账号条、「连接这台电脑」、外网通道、我的设备、三格底栏全塞在一屏，主线不清。② 新增 `LoginActivity` 作为首屏：账号 + 口令一张卡，下面小字「注册新用户 / 忘记口令」（点开是自绘输入弹窗，走 `/api/register`、`/api/recover`），最下面是版本号与「作者：雲晔」；账号服务地址默认填 `http://192.168.0.21:8090`（不再是空地址导致「先填账号服务地址」），点中间那行小字可改；底部还有一行「暂不登录，先连设备」，只在本次运行有效，下次冷启动仍先出登录页。③ 主页 `MainActivity` 只剩设备：顶部一行账号身份（点进账号与节点），标题「我的设备」+ 台数 + 「＋ 添加」，下面一行小字写「账号 X · 目录 N 台：名字…」（登录后拉 `GET /api/devices` 得到账号目录），再往下就是可点的设备卡片（状态点 + 名字 + 地址 · 在线）；底栏从三格收成两格（设备 / 设置），外网通道缩成底部一条状态细条，点它进设置。④ 设置页补齐维护项：账号、外网通道（开关 + 状态 + 探活「电脑已通」）、存储（清理缓存显示占用大小、清除全部设备）、外观（跟随系统 / 浅色 / 深色）、关于（版本、作者、GitHub、协议，**软件更新**：每次进设置自动向 GitHub Releases 查一次，发现新版本按钮变成「下载 vX」并打开 APK 下载链接）。⑤ `AccountActivity` 退出登录后整栈回到登录首屏（`CLEAR_TASK`）；新增共用 `Net` 工具（POST/GET、错误翻中文、回调回主线程）。⑥ 三端产物 4.2.0：`YunRemote-Setup-4.2.0.exe`、`YunRemote-4.2.0-android.apk`、`yunremote-4.2.0.fpk`。

@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "4.2.1"
+const version = "5.0.0"
 
 func main() {
 	listen := flag.String("listen", ":8090", "监听地址，默认 :8090（局域网可达）")
@@ -31,6 +31,7 @@ func main() {
 	mode := flag.String("mode", "", "节点角色：master=自己存账号库（默认）；member=只转给主节点，本地只留基础设置")
 	master := flag.String("master", "", "member 节点的主节点地址，如 https://nas00.cn:8443")
 	resetAdmin := flag.String("reset-admin", "", "强制重置某个账号的口令：用户名:新口令（忘记管理员口令时用）")
+	lanCIDR := flag.String("lan-cidr", "192.168.0.0/24", "组网宣告的局域网段（5.0 核心模块，主节点用）")
 	flag.Parse()
 
 	nodeMode := strings.ToLower(strings.TrimSpace(*mode))
@@ -87,6 +88,8 @@ func main() {
 	srv.masterURL = masterURL
 	srv.listen = *listen
 	srv.tlsAddr = *tlsListen
+	// 5.0：组网凭据的权威副本与账号库放在同一数据目录
+	srv.net = NewNet(filepath.Dir(*dbPath), *lanCIDR)
 	if nodeMode == "member" {
 		log.Printf("节点角色：member（账号数据不在本机，全部转给 %s）", masterURL)
 	} else {

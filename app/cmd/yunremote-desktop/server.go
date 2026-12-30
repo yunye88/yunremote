@@ -35,6 +35,7 @@ type App struct {
 	lastKind    string
 	localHub    *localHub
 	link        *linkMgr
+	net         *netCore   // 5.0：核心模块（组网），承载远控与数据传输
 	startAt     time.Time // 4.0：进程启动时刻，「后台服务」里显示运行时长
 	lastErr     string    // 4.0：最近一次失败原因，设置页直接给人看
 }
@@ -50,6 +51,8 @@ func NewApp() *App {
 	}
 	a := &App{cfg: cfg, dev: dev, localHub: newLocalHub(), link: newLinkMgr(), startAt: time.Now()}
 	a.client = core.NewClient(cfg.Hub, cfg.Token, cfg.DialCode(dev.Code), a.logf)
+	a.net = newNetCore(a.logf)
+	a.client.SetMeshRunning(a.net.Running)
 	return a
 }
 
@@ -85,6 +88,39 @@ func (a *App) Start(ctx context.Context) {
 	}()
 	// 3.1：已登录账号时定期报在线，设备列表里的绿点靠它
 	go a.accountHeartbeat(ctx)
+	// 5.0：核心模块。登录过就向账号服务登记并领取组网凭据；
+	// 配置里开了「本机入网」才拉内核（Windows 创建虚拟网卡需要管理员权限）。
+	go a.bootstrapMesh(ctx, cfg)
+}
+
+// bootstrapMesh 核心模块的启动流程：领取凭据 → 按配置入网。
+// 任何一步失败都只记日志，不影响本地界面与中继通道（功能有兜底）。
+func (a *App) bootstrapMesh(ctx context.Context, cfg core.Config) {
+	if a.net == nil || strings.TrimSpace(cfg.AccountToken) == "" {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	base, _ := a.acctBase()
+	p, err := a.net.Enroll(cctx, base, cfg.AccountToken, a.dev.Code, cfg.DeviceName, runtime.GOOS)
+	if err != nil {
+		a.logf("组网凭据领取失败：%v（远控仍可走中继）", err)
+	} else {
+		a.mu.Lock()
+		a.cfg.MeshVIP = p.IPv4
+		meshOn := a.cfg.MeshOn
+		a.mu.Unlock()
+		_ = a.cfg.Save()
+		a.logf("已领取组网凭据：本机虚拟 IP %s", p.IPv4)
+		if !meshOn {
+			return
+		}
+		if err := a.net.SetEnabled(true); err != nil {
+			a.logf("组网没有起来：%v（远控仍可走中继，可在组网页里重试）", err)
+			return
+		}
+		a.logf("组网内核已启动，远控与文件将优先走这张网")
+	}
 }
 
 func (a *App) applyServe(ctx context.Context, cfg core.Config, on bool) {
@@ -189,6 +225,42 @@ func (a *App) Routes() http.Handler {
 		writeJSON(w, 200, a.meshInfo(ctx))
 	})
 
+	mux.HandleFunc("POST /api/mesh/toggle", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Enabled == nil {
+			writeJSON(w, 400, map[string]string{"error": "参数错误"})
+			return
+		}
+		a.mu.Lock()
+		a.cfg.MeshOn = *in.Enabled
+		cfg := a.cfg
+		a.mu.Unlock()
+		if err := cfg.Save(); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "保存失败：" + err.Error()})
+			return
+		}
+		if *in.Enabled {
+			if err := a.net.SetEnabled(true); err != nil {
+				// 没开起来就不算开启：把「开机自动入网」的标记也退回去，免得每次启动都失败一次
+				a.mu.Lock()
+				a.cfg.MeshOn = false
+				back := a.cfg
+				a.mu.Unlock()
+				_ = back.Save()
+				writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			a.logf("组网已开启：本机以核心模块身份入网")
+		} else {
+			_ = a.net.SetEnabled(false)
+			a.net.Stop()
+			a.logf("组网已关闭：远控回落到中继通道")
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "state": a.net.State()})
+	})
+
 	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		var in core.Config
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -204,6 +276,9 @@ func (a *App) Routes() http.Handler {
 		in.AccountUser = prev.AccountUser
 		in.AccountRole = prev.AccountRole
 		in.AccountExp = prev.AccountExp
+		// 5.0：组网开关只走 /api/mesh/toggle，界面保存设置不会误关核心模块
+		in.MeshOn = prev.MeshOn
+		in.MeshVIP = prev.MeshVIP
 		if strings.TrimSpace(in.AccountURL) == "" {
 			in.AccountURL = prev.AccountURL
 		}

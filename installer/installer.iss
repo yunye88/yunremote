@@ -10,7 +10,7 @@
 #endif
 
 #define MyAppName "雲远程"
-#define MyAppPublisher "yunye"
+#define MyAppPublisher "yunye88"
 #define MyAppURL "https://github.com/yunye88/yunremote"
 
 [Setup]
@@ -26,7 +26,8 @@ AppUpdatesURL={#MyAppURL}/releases
 DefaultDirName={localappdata}\Programs\YunRemote
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+; 5.0 起安装需要管理员：要注册「组网内核宿主」服务（提权只在安装时一次）
+PrivilegesRequired=admin
 OutputDir=..\dist
 OutputBaseFilename=YunRemote-Setup-{#MyAppVersion}
 SetupIconFile=icon.ico
@@ -49,13 +50,23 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 [Dirs]
 ; 面板配置与数据落在这里，放程序目录下便于整目录搬走
 Name: "{app}\server"
+; 组网服务的公共数据目录（凭据、控制令牌、日志），服务以 SYSTEM 身份读写
+Name: "{commonappdata}\YunRemote"
 
 [Files]
 Source: "..\dist\yunremote-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
+; 5.0 组网内核宿主（Windows 服务）：装好后桌面端开关组网不再需要管理员
+Source: "..\dist\yunremote-mesh.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-node.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-id.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-hub.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\yunremote-peer.exe"; DestDir: "{app}"; Flags: ignoreversion
+; 5.0 核心模块：组网内核与虚拟网卡驱动，必须和 yunremote-desktop.exe 同目录
+Source: "..\vendor\easytier\easytier-core.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\vendor\easytier\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
+; easytier-core 直接依赖 Packet.dll（缺它启动会报 0xc0000135）；WinDivert64.sys 供其流量接管用
+Source: "..\vendor\easytier\Packet.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\vendor\easytier\WinDivert64.sys"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\ui\YunRemote.UI.exe"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "..\dist\ui\Microsoft.Web.WebView2.Core.dll"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "..\dist\ui\Microsoft.Web.WebView2.WinForms.dll"; DestDir: "{app}\ui"; Flags: ignoreversion
@@ -92,7 +103,12 @@ Name: "{autodesktop}\雲远程"; Filename: "{app}\yunremote-desktop.exe"; IconFi
 [Run]
 ; 装完顺手让资源管理器重读图标缓存，不然桌面/开始菜单可能还挂着上一版的图
 Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden nowait
+Filename: "{app}\yunremote-mesh.exe"; Parameters: "-install"; StatusMsg: "正在注册组网服务（只需一次）..."; Flags: runhidden waituntilterminated
 Filename: "{app}\yunremote-desktop.exe"; Description: "立即启动雲远程"; Flags: postinstall nowait
+
+[UninstallRun]
+; 卸载前先把服务停掉并删除，否则服务占用文件删不干净
+Filename: "{app}\yunremote-mesh.exe"; Parameters: "-uninstall"; RunOnceId: "StopMeshSvc"; Flags: runhidden waituntilterminated
 
 [UninstallDelete]
 ; 故意不删 %LOCALAPPDATA%\YunRemote\identity.dat

@@ -14,7 +14,7 @@ import (
 )
 
 // Version 当前版本，发版时改这里与 VERSION。
-const Version = "4.2.1"
+const Version = "5.0.0"
 
 // Forward 一条端口转发：本机 listen → 对方内网 target。
 type Forward struct {
@@ -68,6 +68,11 @@ type Config struct {
 
 	// 4.0：设备详情里给人看的「访问码」，按设备识别码记在本机（对端的六位访问码由用户自己填一次）
 	PeerCodes map[string]string `json:"peer_codes,omitempty"`
+
+	// 5.0：核心模块（EasyTier 组网）。本机入网后，远控/文件/代理优先走这张网。
+	// 不带 omitempty：关掉之后必须留在文件里，否则下次启动又被默认值改回「开」。
+	MeshOn  bool   `json:"mesh_on"`            // 本机是否以核心模块身份入网
+	MeshVIP string `json:"mesh_vip,omitempty"` // 账号服务分配的虚拟 IP（缓存，便于界面显示）
 }
 
 // DialCode 主控端要连的识别码：填了「对方识别码」就按它连，没填就连自己（自测/单机待命）。
@@ -105,6 +110,9 @@ func Default() Config {
 		LinkListen: ":43100",
 		DeviceName: hostName(),
 		AccountURL: "http://192.168.0.21:8090",
+		// 5.0 默认入网：装上组网服务后建 TUN 不需要管理员，默认开着才是「装上就能用」。
+		// 配置里已有 mesh_on 字段时以文件为准（关过的不会被改回来）。
+		MeshOn: true,
 		Forwards: []Forward{
 			{Listen: "127.0.0.1:15666", Target: "192.168.0.21:5666", Enabled: false, Label: "飞牛面板"},
 		},

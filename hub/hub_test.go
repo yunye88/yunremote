@@ -1,46 +1,12 @@
 package main
 
 import (
-	"encoding/base64"
-	"strings"
 	"testing"
 	"time"
-
-	"golang.org/x/crypto/curve25519"
 )
 
-func TestWGKeys(t *testing.T) {
-	k, err := newWGKeys()
-	if err != nil {
-		t.Fatalf("密钥生成失败: %v", err)
-	}
-	priv, err := base64.StdEncoding.DecodeString(k.Private)
-	if err != nil || len(priv) != 32 {
-		t.Fatalf("私钥格式错误: %v len=%d", err, len(priv))
-	}
-	// WireGuard 要求 clamp，否则与标准实现不互通
-	if priv[0]&7 != 0 || priv[31]&128 != 0 || priv[31]&64 == 0 {
-		t.Fatalf("私钥未做 clamp: % x", priv)
-	}
-	pub, err := base64.StdEncoding.DecodeString(k.Public)
-	if err != nil || len(pub) != 32 {
-		t.Fatalf("公钥格式错误: %v", err)
-	}
-	want, _ := curve25519.X25519(priv, curve25519.Basepoint)
-	if base64.StdEncoding.EncodeToString(want) != k.Public {
-		t.Fatal("公钥与私钥不匹配")
-	}
-}
-
-func TestRenderClientConfig(t *testing.T) {
-	k, _ := newWGKeys()
-	text := RenderClientConfig(k, "vps.example.com:51820", "CLIENTPRIV", "10.66.0.2/24", "192.168.0.0/24")
-	for _, want := range []string{"[Interface]", "PrivateKey = CLIENTPRIV", "PublicKey = " + k.Public, "Endpoint = vps.example.com:51820", "AllowedIPs = 192.168.0.0/24"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("配置缺少 %q:\n%s", want, text)
-		}
-	}
-}
+// 5.0 清掉了 WireGuard 那条备选组网（统一为 EasyTier 核心模块），
+// 原来的 TestWGKeys / TestRenderClientConfig 一并删除。
 
 func TestPairCodeLifecycle(t *testing.T) {
 	s := NewStore(t.TempDir())

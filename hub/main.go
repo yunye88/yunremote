@@ -8,7 +8,6 @@ import (
 	"embed"
 	"encoding/json"
 	"flag"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -24,15 +23,13 @@ import (
 var webFS embed.FS
 
 type Config struct {
-	Listen       string `json:"listen"`
-	DataDir      string `json:"data_dir"`
-	IDServer     string `json:"id_server"`
-	Relay        string `json:"relay"`
-	PublicKey    string `json:"public_key"`
-	WGPubkey     string `json:"wg_public_key"`
-	WGEndpoint   string `json:"wg_endpoint"`
-	LANCIDR      string `json:"lan_cidr"`
-	Token        string `json:"token"`
+	Listen    string `json:"listen"`
+	DataDir   string `json:"data_dir"`
+	IDServer  string `json:"id_server"`
+	Relay     string `json:"relay"`
+	PublicKey string `json:"public_key"`
+	LANCIDR   string `json:"lan_cidr"`
+	Token     string `json:"token"`
 }
 
 type Status struct {
@@ -47,21 +44,20 @@ type Status struct {
 
 var (
 	startedAt = time.Now()
-	version   = "4.2.1"
+	version   = "5.0.0"
 	cfgPath   = flag.String("config", "config.json", "配置文件路径")
 	openAfter = flag.Bool("open", false, "启动后自动打开浏览器面板")
 	cfg       Config
 	store     *Store
-	wg        WGKeys
 	// M2 通道的两个服务端组件：会合表与中继配对表
 	sharedRV    = newRendezvous()
 	sharedRelay = newRelayRegistry()
-	// 1.0.0 外网组网内核（EasyTier），懒加载
+	// 外网组网内核（EasyTier）。5.0 起实现放在核心模块 core/mesh。
 	sharedMesh *Mesh
 )
 
 func loadConfig(path string) Config {
-	c := Config{Listen: ":8088", DataDir: "./data", LANCIDR: "192.168.0.0/24", WGEndpoint: ""}
+	c := Config{Listen: ":8088", DataDir: "./data", LANCIDR: "192.168.0.0/24"}
 	if raw, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(raw, &c); err != nil {
 			log.Fatalf("配置解析失败: %v", err)
@@ -96,25 +92,6 @@ func readServerKey(dataDir string) string {
 	return ""
 }
 
-func loadWG(dataDir string) WGKeys {
-	path := filepath.Join(dataDir, "wg.json")
-	if raw, err := os.ReadFile(path); err == nil {
-		var k WGKeys
-		if json.Unmarshal(raw, &k) == nil && k.Private != "" {
-			return k
-		}
-	}
-	k, err := newWGKeys()
-	if err != nil {
-		log.Printf("生成 WireGuard 密钥失败: %v", err)
-		return WGKeys{}
-	}
-	if raw, err := json.MarshalIndent(k, "", "  "); err == nil {
-		_ = os.WriteFile(path, raw, 0o600)
-	}
-	return k
-}
-
 func authorized(r *http.Request) bool {
 	if cfg.Token == "" {
 		return true
@@ -146,13 +123,8 @@ func main() {
 		cfg.PublicKey = readServerKey(cfg.DataDir)
 	}
 	store = NewStore(cfg.DataDir)
-	wg = loadWG(cfg.DataDir)
-	if cfg.WGPubkey == "" && wg.Public != "" {
-		cfg.WGPubkey = wg.Public
-		saveConfig(*cfgPath, cfg)
-	}
 
-	// 1.0.0：拉起外网组网内核。失败不影响面板本身，前端会显示原因。
+	// 外网组网内核。失败不影响面板本身，前端会显示原因。
 	sharedMesh = newMesh(cfg.DataDir, cfg.LANCIDR)
 	if err := sharedMesh.Start(); err != nil {
 		log.Printf("外网组网未启动：%v", err)
@@ -198,9 +170,6 @@ func newMux() *http.ServeMux {
 		}
 		if in.Relay != "" {
 			cfg.Relay = in.Relay
-		}
-		if in.WGEndpoint != "" {
-			cfg.WGEndpoint = in.WGEndpoint
 		}
 		if in.PublicKey != "" {
 			cfg.PublicKey = in.PublicKey
@@ -266,21 +235,8 @@ func newMux() *http.ServeMux {
 		})
 	})
 
-	mux.HandleFunc("GET /api/wg/client", guard(func(w http.ResponseWriter, r *http.Request) {
-		clientPriv, _ := newWGKeys()
-		text := RenderClientConfig(wg, cfg.WGEndpoint, clientPriv.Private, "10.66.0.2/24", cfg.LANCIDR)
-		writeJSON(w, http.StatusOK, map[string]string{
-			"config":       text,
-			"client_pubkey": clientPriv.Public,
-		})
-	}))
-
-	mux.HandleFunc("GET /api/wg/server", guard(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{
-			"config": fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s\nListenPort = %d\n\n# 客户端公钥从 /api/wg/client 获取后追加到此处\n",
-				wg.Private, wg.Address, wg.Port),
-		})
-	}))
+	// 说明：4.x 之前还有 /api/wg/*（WireGuard 备选组网）。5.0 起组网统一为
+	// EasyTier 核心模块（core/mesh），这两条路由与 hub/wireguard.go 一并清理。
 
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {

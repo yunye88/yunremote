@@ -9,11 +9,10 @@ import (
 	"time"
 
 	"yunremote/channel"
-	"yunremote/clip"
+	yroute "yunremote/core/route"
+	"yunremote/feature"
 	"yunremote/gateway"
 	"yunremote/identity"
-	"yunremote/rd"
-	"yunremote/xfer"
 )
 
 // Device 本机身份（识别码 + 公钥）。
@@ -42,8 +41,12 @@ func LoadDevice() (Device, error) {
 
 // Client 主控端：按需建立通道，断了自动重连。
 // 代理和端口转发都从这里拿连接，所以整台机器只需要维护一条通道。
+//
+// 5.0：真正的路径选择交给核心模块的 route —— 组网可用时直连（走虚拟网/局域网），
+// 不通再回落到会合服务器的 QUIC 中继。上层功能只调 Dial，不关心自己跑在哪条路上。
 type Client struct {
-	opt channel.Options
+	opt    channel.Options
+	router *yroute.Router
 
 	mu   sync.Mutex
 	tun  *channel.Tunnel
@@ -56,7 +59,28 @@ type Client struct {
 
 // NewClient 用配置造一个客户端。
 func NewClient(hub, token, code string, log func(string, ...any)) *Client {
-	return &Client{opt: channel.Options{Hub: hub, Token: token, Code: code, Log: log}}
+	c := &Client{opt: channel.Options{Hub: hub, Token: token, Code: code, Log: log}}
+	c.router = &yroute.Router{
+		Log: log,
+		Relay: func(ctx context.Context, target string) (net.Conn, error) {
+			t, err := c.Tunnel(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return gateway.DialVia(ctx, t, target)
+		},
+	}
+	return c
+}
+
+// Route 核心模块的路径选择器（界面显示「组网直连 / 中继」用）。
+func (c *Client) Route() *yroute.Router { return c.router }
+
+// SetMeshRunning 告诉路由层组网是否在跑：在跑就优先直连，否则也直连但很快回落中继。
+func (c *Client) SetMeshRunning(fn func() bool) {
+	if c.router != nil {
+		c.router.MeshRunning = fn
+	}
 }
 
 // Tunnel 拿当前通道；没有就新连一条。
@@ -106,23 +130,10 @@ func (c *Client) Drop() {
 	}
 }
 
-// Dial 连到对方内网的 target（"host:port"）。通道断了会自动重连一次。
+// Dial 连到对方内网的 target（"host:port"）。
+// 5.0：走核心模块的路径选择 —— 直连（组网/局域网）优先，失败自动回落中继。
 func (c *Client) Dial(ctx context.Context, target string) (net.Conn, error) {
-	t, err := c.Tunnel(ctx)
-	if err != nil {
-		return nil, err
-	}
-	conn, err := gateway.DialVia(ctx, t, target)
-	if err == nil {
-		return conn, nil
-	}
-	// 可能是通道已经失效：丢掉重连，再试一次
-	c.Drop()
-	t, err2 := c.Tunnel(ctx)
-	if err2 != nil {
-		return nil, err
-	}
-	return gateway.DialVia(ctx, t, target)
+	return c.router.Dial(ctx, target)
 }
 
 // Server 被控端：等人连进来，替对方在内网里连服务。
@@ -166,32 +177,20 @@ func (s *Server) HandleTunnel(ctx context.Context, t *channel.Tunnel) {
 	gateway.ServeWith(ctx, t, gateway.Policy{Allow: s.cfg.Allow}, s.extra(), s.log)
 }
 
-// extra 远控/文件/剪贴板流的分发：每个开关没打开就不接管，免得对方以为连上了却没反应。
+// extra 远控/文件/剪贴板流的分发（5.0：交给功能模块总线）。
+// 每个功能模块独立一格，按配置挂上去；关掉一个功能只是不挂它，不影响别的功能。
 func (s *Server) extra() gateway.Extra {
-	rd.SetInputAllowed(s.cfg.RdInput)
 	cfg := s.cfg
-	roots := cfg.XferRoots
-	if len(roots) == 0 {
-		roots = xfer.DefaultRoots()
-	}
-	if cfg.RdOn {
-		s.log("远控已允许：对方可以看画面%s", map[bool]string{true: "并操作鼠标键盘", false: "（只读，不能操作）"}[cfg.RdInput])
-	}
-	if cfg.XferOn {
-		s.log("文件传输已允许：可访问 %d 个根目录", len(roots))
-	}
-	return func(cmd byte, st io.ReadWriteCloser) bool {
-		if cfg.RdOn && rd.Handle(cmd, st, s.log) {
-			return true
-		}
-		if cfg.XferOn && xfer.Handle(cmd, st, roots, s.log) {
-			return true
-		}
-		if cfg.ClipOn && clip.Handle(cmd, st, s.log) {
-			return true
-		}
-		return false
-	}
+	set := feature.Mount(feature.Config{
+		RdOn:      cfg.RdOn,
+		RdInput:   cfg.RdInput,
+		XferOn:    cfg.XferOn,
+		ClipOn:    cfg.ClipOn,
+		XferRoots: cfg.XferRoots,
+		Log:       s.log,
+	})
+	b := set.Bus()
+	return func(cmd byte, st io.ReadWriteCloser) bool { return b.Serve(cmd, st) }
 }
 
 // Probe 测一次线路质量（不建长连接）：返回通道类型与耗时。

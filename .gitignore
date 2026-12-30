@@ -19,6 +19,9 @@ cert.pfx
 # 品牌标志是源文件，不是产物：界面 / PWA 的 icon.svg 必须入库
 !app/internal/ui/web/icon.svg
 !assets/logo.svg
+# 5.0 架构图是文档配图（README 引用），不是构建产物
+!assets/architecture-5.0.png
+!assets/architecture-5.0.svg
 *jpg
 sciter.dll
 **pdb
@@ -95,3 +98,5 @@ android/lib/
 
 # 主节点版飞牛包：只在自家 NAS 上装，不发布
 /dist-private/
+# 桌面端组网内核必须随源码走，否则克隆下来构建出的安装包缺内核（*exe 规则会吞掉它）
+!vendor/easytier/easytier-core.exe

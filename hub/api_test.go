@@ -14,13 +14,8 @@ const testIDPubkey = "TESTSERVERPUBKEY0000000000000000000000000000="
 func newTestAPI(t *testing.T, token string) (*httptest.Server, func()) {
 	t.Helper()
 	dir := t.TempDir()
-	cfg = Config{Listen: ":0", DataDir: dir, LANCIDR: "192.168.0.0/24", WGEndpoint: "vps.example.com:51820", IDServer: "vps.example.com:21116", Relay: "vps.example.com:21117", Token: token}
+	cfg = Config{Listen: ":0", DataDir: dir, LANCIDR: "192.168.0.0/24", IDServer: "vps.example.com:21116", Relay: "vps.example.com:21117", Token: token}
 	store = NewStore(dir)
-	keys, err := newWGKeys()
-	if err != nil {
-		t.Fatalf("生成服务端 WG 密钥失败: %v", err)
-	}
-	wg = keys
 	cfg.PublicKey = testIDPubkey
 	srv := httptest.NewServer(newMux())
 	return srv, srv.Close
@@ -159,37 +154,6 @@ func TestDeviceCRUD(t *testing.T) {
 	}
 	if code := doJSON(t, "DELETE", srv.URL+"/api/devices/9001", "", nil, nil); code != http.StatusNotFound {
 		t.Fatalf("重复删除应 404，实际 %d", code)
-	}
-}
-
-func TestWireGuardEndpoints(t *testing.T) {
-	srv, stop := newTestAPI(t, "")
-	defer stop()
-
-	var client struct {
-		Config       string `json:"config"`
-		ClientPubkey string `json:"client_pubkey"`
-	}
-	if code := doJSON(t, "GET", srv.URL+"/api/wg/client", "", nil, &client); code != http.StatusOK {
-		t.Fatalf("取客户端配置失败: %d", code)
-	}
-	for _, want := range []string{"[Interface]", "Address = 10.66.0.2/24", "Endpoint = vps.example.com:51820", "PublicKey = " + wg.Public, "AllowedIPs = 192.168.0.0/24"} {
-		if !strings.Contains(client.Config, want) {
-			t.Fatalf("客户端配置缺少 %q:\n%s", want, client.Config)
-		}
-	}
-	if client.ClientPubkey == "" || client.ClientPubkey == wg.Public {
-		t.Fatal("客户端公钥应每次新生成且不等于服务端公钥")
-	}
-
-	var server struct {
-		Config string `json:"config"`
-	}
-	if code := doJSON(t, "GET", srv.URL+"/api/wg/server", "", nil, &server); code != http.StatusOK {
-		t.Fatalf("取服务端配置失败: %d", code)
-	}
-	if !strings.Contains(server.Config, "PrivateKey = "+wg.Private) {
-		t.Fatal("服务端配置未包含私钥")
 	}
 }
 

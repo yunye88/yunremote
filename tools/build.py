@@ -9,6 +9,7 @@
 """
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -55,6 +56,14 @@ PACKAGES = {
             "windows": ("windows", "amd64", "yunremote-desktop.exe"),
         },
     },
+    "mesh": {
+        # Windows 服务宿主：托管组网内核，安装时提权一次，之后桌面端无需管理员
+        "dir": ROOT / "app",
+        "pkg": "./cmd/yunremote-mesh",
+        "targets": {
+            "windows": ("windows", "amd64", "yunremote-mesh.exe"),
+        },
+    },
     "node": {
         "dir": ROOT / "app",
         "pkg": "./cmd/yunremote-node",
@@ -93,7 +102,7 @@ def make_syso(info, goarch, version, env):
            "--product-name", "雲远程", "--file-description", "雲远程",
            "--original-filename", "yunremote.exe",
            "--product-version", ver, "--file-version", ver,
-           "--copyright", "AGPL-3.0 · yunye"]
+           "--copyright", "AGPL-3.0 · yunye88"]
     # 生成 syso 的工具本身要在本机跑，不能带 GOOS/GOARCH：带上时 go run 会去执行
     # 交叉编译产物，结果什么都不写出来（踩过这个坑，白折腾一轮）
     env2 = {k: v for k, v in env.items() if k not in ("GOOS", "GOARCH")}
@@ -140,6 +149,17 @@ def main() -> int:
             return r.returncode
         p = DIST / out
         print(f"[{pkg}:{name}] {p.stat().st_size / 1048576:.2f} MB, 格式 {magic(p)}, 版本 {version}")
+
+    # 5.0 核心模块：桌面端要随包带组网内核与虚拟网卡驱动（默认端与安装器都从这里取）。
+    if any(pkg == "desktop" for pkg, _, _ in jobs):
+        vend = ROOT / "vendor" / "easytier"
+        for name in ("easytier-core.exe", "wintun.dll", "Packet.dll", "WinDivert64.sys"):
+            src = vend / name
+            if src.exists():
+                shutil.copy2(src, DIST / name)
+                print(f"[desktop:core] {name} -> dist ({src.stat().st_size / 1048576:.2f} MB)")
+            else:
+                print(f"[desktop:core] 缺少 vendor/easytier/{name}，桌面端无法入网（仍可走中继）")
     return 0
 
 

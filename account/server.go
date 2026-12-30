@@ -34,6 +34,9 @@ type Server struct {
 
 	mu    sync.Mutex
 	fails map[string]*attempt // 登录失败计数，防在线爆破
+
+	// 5.0：组网凭据与准入由账号服务统一持有（核心模块的账号验证入口）
+	net *Net
 }
 
 type attempt struct {
@@ -84,6 +87,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/grants/{id}", s.auth(s.deleteGrant))
 
 	mux.HandleFunc("GET /api/audit", s.admin(s.listAudit))
+
+	// 5.0：组网凭据与准入。三端登录后到这里领取同一张网的凭据与自己的虚拟 IP。
+	mux.HandleFunc("GET /api/net/profile", s.auth(s.netProfile))
+	mux.HandleFunc("POST /api/net/enroll", s.auth(s.netEnroll))
+	mux.HandleFunc("GET /api/net/admit", s.auth(s.netAdmit))
+	mux.HandleFunc("GET /api/net/state", s.auth(s.netState))
 
 	// 3.2：节点管理台（管理界面 + 全量视图 + 备份/清理）
 	s.adminRoutes(mux)
