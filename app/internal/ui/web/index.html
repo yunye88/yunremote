@@ -404,9 +404,72 @@
   .flist li:hover{background:var(--panel2)}
   .flist .nm{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .flist .meta{color:var(--tx3); font-size:12px}
+  .flist li.on{background:var(--panel2)}
+  /* ---- 文件互传双栏（5.2） ---- */
+  .fl2{display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start}
+  @media (max-width:900px){ .fl2{grid-template-columns:1fr} }
+  .fcol{display:flex; flex-direction:column; min-width:0}
+  .fhead{display:flex; align-items:baseline; gap:10px; margin-bottom:8px; font-size:13px}
+  .fcol .card.flush{flex:1; max-height:52vh; overflow:auto}
+  .fdrop{transition:box-shadow .15s, border-color .15s}
+  .fdrop.hot{box-shadow:0 0 0 2px var(--acc, #5b9bd5) inset}
+  /* ---- 多设备（5.2） ---- */
+  .mubar{display:flex; gap:9px; align-items:center; flex-wrap:wrap; margin-bottom:12px}
+  .mubar input[type=text]{flex:1; min-width:240px}
+  .mugrid{display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:12px}
+  .mutile{border:1px solid var(--line2); border-radius:10px; overflow:hidden; background:var(--panel); display:flex; flex-direction:column}
+  .mutop{display:flex; align-items:center; gap:8px; padding:8px 10px; font-size:12.5px}
+  .mutop b{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .mushot{background:#0b0e13; cursor:zoom-in; min-height:130px; display:flex; align-items:center; justify-content:center}
+  .mushot img{width:100%; display:block; object-fit:contain}
+  .mufoot{display:flex; align-items:center; gap:8px; padding:8px 10px; font-size:12px}
+  .mufoot label{display:flex; align-items:center; gap:5px; color:var(--tx3)}
+  #muBig{position:fixed; inset:0; z-index:80; background:rgba(6,8,12,.92); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px}
+  #muBig[hidden]{display:none}
+  #muBig img{max-width:92vw; max-height:82vh; object-fit:contain; background:#0b0e13}
+  .mubigbar{display:flex; align-items:center; gap:12px; color:#d7dce5; font-size:13px}
+  /* ---- 远程终端（5.2） ---- */
+  #wsTerm{display:none}
+  #wsTerm:not([hidden]){display:flex;flex-direction:column}
+  #wsTerm .wstop{flex-wrap:wrap}
+  #wsTerm .tstage{position:relative;flex:1;min-height:280px;background:#0d1015;border-radius:14px;overflow:hidden;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+  #termScroll{position:absolute;inset:0;overflow:auto;padding:10px 12px;
+    font-family:"Cascadia Mono","Consolas","DejaVu Sans Mono","Microsoft YaHei",monospace;
+    font-size:13px;line-height:1.35;color:#d7dce5;-webkit-font-smoothing:antialiased}
+  #termScreen{position:relative}
+  .trow{white-space:pre;height:1.35em;margin:0}
+  .tcur{position:absolute;border-radius:2px;background:#7fd7ff;opacity:.8;pointer-events:none;transition:none}
+.timglay{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;pointer-events:none}
+.timg{position:absolute;image-rendering:auto;max-width:none}
+  #termFoot{display:flex;gap:12px;align-items:center;padding:7px 12px;font-size:11.5px;color:#8b93a1}
+  #termFoot .tsw{display:inline-flex;align-items:center;gap:2px}
 </style>
 </head>
 <body>
+<script>
+/* 界面脚本出错时回报给后台日志：升级之后「页面白了一半」这类问题，
+   只有把错误留在日志里才查得动。上报本身出错绝不能再抛。 */
+(function(){
+  try{
+    window.addEventListener('error', function(e){
+      try{
+        var msg = (e && (e.message || (e.error && e.error.message))) || 'script error';
+        var at = (e && e.filename ? e.filename + ':' + e.lineno : '');
+        fetch('/api/uierr', {method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({msg: msg, at: at})}).catch(function(){});
+      }catch(_){}
+    }, true);
+    window.addEventListener('unhandledrejection', function(e){
+      try{
+        var r = e && e.reason;
+        fetch('/api/uierr', {method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({msg: 'promise: ' + ((r && r.message) || r || ''), at: ''})}).catch(function(){});
+      }catch(_){}
+    });
+  }catch(_){}
+})();
+</script>
 
 <!-- =========== 登录门：先账号口令，进去才看设备 =========== -->
 <div class="gate" id="gate">
@@ -500,6 +563,7 @@
     </div>
     <nav class="nav">
       <button data-nav="devices" class="on"><span class="ic">▤</span>设备</button>
+      <button data-nav="multi"><span class="ic">▦</span>多设备</button>
       <button data-nav="account"><span class="ic">◑</span>账户</button>
       <button data-nav="settings"><span class="ic">⚙</span>设置</button>
     </nav>
@@ -645,6 +709,7 @@
           <button class="actbtn" id="actControl">桌面控制<i>看画面，并且能动鼠标键盘</i></button>
           <button class="actbtn" id="actView">桌面远程观看<i>只看不动，适合巡检与演示</i></button>
           <button class="actbtn" id="actFiles">远程文件<i>双向浏览、上传与下载</i></button>
+          <button class="actbtn" id="actTerm">远程终端<i>在这台设备的命令行里干活</i></button>
         </div>
         <div class="h3">操作记录</div>
         <ul class="recs" id="dvRecs"></ul>
@@ -750,6 +815,10 @@
           <div class="switch">
             <p>允许手机局域网访问<small>同一 WiFi 下用浏览器打开界面，重启软件后生效</small></p>
             <button class="sw" data-cfg="lan_on"></button>
+          </div>
+          <div class="switch">
+            <p>开机自启<small>登录 Windows 后自动进托盘待命，重启后也能被连进来</small></p>
+            <button class="sw" data-cfg="auto_start"></button>
           </div>
           <div class="kv" style="margin-top:8px"><span class="k">局域网地址</span><span class="v mono" id="stLanUrl" style="font-size:12px">—</span></div>
         </div>
@@ -862,26 +931,108 @@
   </div>
 
   <!-- 工作区：远程文件 -->
+  <!-- 工作区：多设备（预览 / 分组 / 分组输入 / 批量分发） -->
+  <div class="ws" id="wsMulti" hidden>
+    <header class="wstop">
+      <button class="link" id="muBack">‹ 返回</button>
+      <b>多设备</b>
+      <span class="muted" id="muSub">预览 · 分组 · 分组输入 · 批量分发</span>
+      <div class="grow"></div>
+      <select id="muGroup" style="max-width:150px"></select>
+      <button class="btn sm" id="muPickAll">全选</button>
+      <button class="btn sm" id="muRefresh">刷新画面</button>
+    </header>
+    <div class="wsbody">
+      <div class="mubar">
+        <input id="muText" type="text" placeholder="分组输入：要同时打给选中设备的文字">
+        <label class="muted" style="font-size:12px; display:flex; align-items:center; gap:6px">
+          <input type="checkbox" id="muEnter" checked style="width:auto"> 末尾回车
+        </label>
+        <button class="btn sm" id="muSend">发送</button>
+        <div class="grow"></div>
+        <button class="btn sm" id="muPush">批量分发文件…</button>
+      </div>
+      <div class="mugrid" id="muGrid"></div>
+      <p class="muted" id="muNote" style="font-size:11.5px; margin-top:10px">画面每 3 秒取一张缩略图；点画面放大，点「远控」进单台控制。</p>
+    </div>
+    <div id="muBig" hidden>
+      <img id="muBigImg" alt="">
+      <div class="mubigbar">
+        <span id="muBigName"></span>
+        <button class="btn sm" id="muBigRd">进入远控</button>
+        <button class="btn sm" id="muBigClose">关闭</button>
+      </div>
+    </div>
+  </div>
+
   <div class="ws" id="wsFiles" hidden>
     <header class="wstop">
       <button class="link" id="flBack">‹ 返回</button>
-      <b>远程文件</b>
-      <span class="muted" id="flSub">浏览对端磁盘，互传文件</span>
+      <b>文件互传</b>
+      <span class="muted" id="flSub">左：本机 · 右：对端</span>
       <div class="grow"></div>
-      <button class="btn sm" id="flUpload">上传到此处</button>
+      <span class="muted" id="flQueue"></span>
+      <button class="btn sm" id="flRefresh">刷新</button>
     </header>
     <div class="wsbody">
-      <div class="pathrow">
-        <select id="flRoot" style="max-width:180px"></select>
-        <input id="flPath" type="text" placeholder="路径，例如 C:\Users">
-        <button class="btn sm" id="flOpen">打开</button>
-        <button class="btn sm" id="flParent">上一级</button>
-        <input type="file" id="flFile" multiple hidden>
+      <div class="fl2">
+        <section class="fcol">
+          <div class="fhead"><b>本机</b><span class="muted" id="lcInfo"></span></div>
+          <div class="pathrow">
+            <select id="lcRoot" style="max-width:150px"></select>
+            <input id="lcPath" type="text" placeholder="本机路径">
+            <button class="btn sm" id="lcOpen">打开</button>
+            <button class="btn sm" id="lcUp">上一级</button>
+            <button class="btn sm" id="lcMk">新建文件夹</button>
+          </div>
+          <div class="card flush fdrop" id="lcDrop">
+            <ul class="flist" id="lcList"></ul>
+          </div>
+        </section>
+        <section class="fcol">
+          <div class="fhead"><b>对端</b><span class="muted" id="rcInfo"></span></div>
+          <div class="pathrow">
+            <select id="rcRoot" style="max-width:150px"></select>
+            <input id="rcPath" type="text" placeholder="对端路径">
+            <button class="btn sm" id="rcOpen">打开</button>
+            <button class="btn sm" id="rcUp">上一级</button>
+            <button class="btn sm" id="rcMk">新建文件夹</button>
+            <input type="file" id="rcFile" multiple hidden>
+          </div>
+          <div class="card flush fdrop" id="rcDrop">
+            <ul class="flist" id="rcList"></ul>
+          </div>
+        </section>
       </div>
-      <div class="card" style="padding:0; overflow:hidden">
-        <ul class="flist" id="flList"></ul>
+      <p class="muted" id="flNote" style="font-size:11.5px; margin-top:10px">左栏拖动到右栏即上传，右栏拖到左栏即下载；文件夹会整目录传。</p>
+    </div>
+  </div>
+
+  <!-- 工作区：远程终端 -->
+  <div class="ws" id="wsTerm" hidden>
+    <header class="wstop">
+      <button class="link" id="tmBack">‹ 返回</button>
+      <b>远程终端</b>
+      <span class="muted" id="tmSub">—</span>
+      <div class="grow"></div>
+      <select id="tmShell" title="用哪个 shell"></select>
+      <input id="tmCwd" type="text" placeholder="起始目录（可空）" style="width:160px;height:28px">
+      <button class="btn sm" id="tmRestart">重开</button>
+      <button class="btn sm" id="tmStop">关闭终端</button>
+    </header>
+    <div class="wsbody" style="display:flex;flex-direction:column;min-height:0;gap:0">
+      <div class="tstage">
+        <div id="termScroll" tabindex="0"><div id="termHist"></div><div id="termScreen"></div></div>
       </div>
-      <p class="muted" id="flNote" style="font-size:11.5px; margin-top:10px"></p>
+    </div>
+    <div id="termFoot">
+      <span class="tsw">字号
+        <button class="icobtn" id="tmFontDown" title="小一点">－</button>
+        <button class="icobtn" id="tmFontUp" title="大一点">＋</button>
+      </span>
+      <span id="tmMode" class="muted">—</span>
+      <span class="grow"></span>
+      <span class="muted">Ctrl+滚轮缩放 · 滚轮回看 · 点一下终端再打字</span>
     </div>
   </div>
 </div>
@@ -1084,6 +1235,8 @@
     state.view = page;
     if(page==='remote'){ openWs('wsRemote'); return; }
     if(page==='files'){ openWs('wsFiles'); return; }
+    if(page==='terminal'){ openWs('wsTerm'); return; }
+    if(page==='multi'){ openWs('wsMulti'); return; }
     closeWs();
     if(page==='devices'){ setDetailMode(true); setNav('devices'); setProp(state.dev ? 'Device' : 'Empty'); }
     else if(page==='device'){ setDetailMode(true); setNav('devices'); setProp('Device'); }
@@ -1108,17 +1261,25 @@
     else if(v==='device') t = '设备属性';
     else if(v==='remote') t = '远程控制';
     else if(v==='files') t = '远程文件';
+    else if(v==='terminal') t = '远程终端';
+    else if(v==='multi') t = '多设备';
     $('#c3Title').textContent = t;
   }
   function openWs(id){
     $('#wsRemote').hidden = id!=='wsRemote';
     $('#wsFiles').hidden = id!=='wsFiles';
+    $('#wsTerm').hidden = id!=='wsTerm';
+    $('#wsMulti').hidden = id!=='wsMulti';
     if(id!=='wsRemote') stopViewer();
+    if(id!=='wsTerm') TermSession.stop();
   }
   function closeWs(){
     $('#wsRemote').hidden = true;
     $('#wsFiles').hidden = true;
+    $('#wsTerm').hidden = true;
+    $('#wsMulti').hidden = true;
     if(state.view!=='remote') stopViewer();
+    TermSession.stop();
   }
   function acProp(){
     if(state.acItem==='pw') return 'Pw';
@@ -1140,6 +1301,7 @@
     b.onclick = ()=>{
       const n = b.dataset.nav;
       if(n==='devices') show('devices');
+      else if(n==='multi'){ Multi.open(); return; }
       else if(n==='account'){ state.acItem=''; show('account'); paintAccount(); }
       else if(n==='settings'){ state.stItem=''; show('settings'); }
     };
@@ -1681,88 +1843,1218 @@
     queue({t:'txt', text:txt}); pump();
   };
 
-  /* =================== 远程文件 =================== */
-  let flCur = '';
+  /* =================== 文件互传（双栏） ===================
+     左栏本机、右栏对端。把一项拖到另一侧就是搬过去；真正搬字节的是
+     后台进程（/api/files/push 与 /api/files/pull），浏览器只递一句话，
+     所以几个 G 的文件也不会把界面卡住。文件夹会整目录递归传输。 */
+  const Files = (function(){
+    let code = '', devName = '';
+    const L = {path:'', sel:null};
+    const R = {path:'', sel:null, roots:[]};
+    let drag = null, busy = false;
+
+    function base(p){
+      p = String(p || '').replace(/[\\\/]+$/, '');
+      const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+      return i >= 0 ? p.slice(i+1) : p;
+    }
+    function join(dir, name){
+      const d = String(dir || '').replace(/[\\\/]+$/, '');
+      return d ? d + '/' + name : name;
+    }
+    function parentOf(p){
+      const s = String(p || '').replace(/[\\\/]+$/, '');
+      const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+      if(i > 0) return s.slice(0, i);
+      if(i === 0) return '/';
+      return s;
+    }
+    function setQ(t){ const el = $('#flQueue'); if(el) el.textContent = t || ''; }
+
+    function render(sel, side, entries){
+      const ul = $(sel);
+      ul.innerHTML = '';
+      if(!entries.length){ ul.innerHTML = '<li><span class="dot"></span>这个目录是空的</li>'; return; }
+      entries.forEach(e=>{
+        const li = document.createElement('li');
+        li.dataset.name = e.name;
+        li.draggable = true;
+        const meta = e.dir ? (e.link ? '快捷方式' : '文件夹')
+          : fmtSize(e.size) + (e.mod ? ' · ' + new Date(e.mod).toLocaleDateString() : '');
+        li.innerHTML = '<span class="dot ' + (e.dir ? 'warn' : 'ok') + '"></span>' +
+          '<span class="nm">' + (e.dir ? '📁 ' : '📄 ') + esc(e.name) + '</span>' +
+          '<span class="meta">' + esc(meta) + '</span>';
+        li.onclick = ()=>{
+          ul.querySelectorAll('li.on').forEach(x=>x.classList.remove('on'));
+          li.classList.add('on');
+          if(side === 'l') L.sel = e; else R.sel = e;
+        };
+        if(e.dir){
+          li.ondblclick = ()=>{ side === 'l' ? lcLoad(join(L.path, e.name)) : rcLoad(join(R.path, e.name)); };
+        } else {
+          li.ondblclick = ()=>{
+            // 双击文件＝往另一侧搬
+            const src = join(side === 'l' ? L.path : R.path, e.name);
+            doMove(side === 'l' ? 'push' : 'pull', src);
+          };
+        }
+        li.addEventListener('dragstart', ev=>{
+          drag = {side: side, name: e.name, dir: e.dir};
+          try{ ev.dataTransfer.setData('text/plain', e.name); }catch(_){}
+          ev.dataTransfer.effectAllowed = 'copy';
+        });
+        ul.appendChild(li);
+      });
+    }
+
+    async function lcLoad(path){
+      const ul = $('#lcList');
+      ul.innerHTML = '<li><span class="dot warn"></span>正在读本机目录…</li>';
+      const r = await api('/api/files/list?path=' + encodeURIComponent(path || ''));
+      if(!r.ok){
+        ul.innerHTML = '<li><span class="dot bad"></span>' + esc(r.error || '读不到本机目录') + '</li>';
+        return;
+      }
+      const list = r.list || {};
+      L.path = list.path || path || '';
+      $('#lcPath').value = L.path;
+      const es = list.entries || [];
+      render('#lcList', 'l', es);
+      const dirs = es.filter(e=>e.dir).length;
+      $('#lcInfo').textContent = es.length + ' 项 · 夹 ' + dirs + ' · 文件 ' + (es.length - dirs);
+    }
+
+    async function rcLoad(path){
+      const ul = $('#rcList');
+      ul.innerHTML = '<li><span class="dot warn"></span>正在读对端目录…</li>';
+      const r = await api('/api/xfer/list?code=' + encodeURIComponent(code) + '&path=' + encodeURIComponent(path || ''));
+      if(!r.ok){
+        ul.innerHTML = '<li><span class="dot bad"></span>' + esc(r.error || '读不到对端目录') + '</li>';
+        $('#flNote').textContent = r.error || '';
+        return;
+      }
+      const list = r.list || {};
+      R.path = list.path || path || '';
+      $('#rcPath').value = R.path;
+      const es = list.entries || [];
+      render('#rcList', 'r', es);
+      const dirs = es.filter(e=>e.dir).length;
+      $('#rcInfo').textContent = es.length + ' 项 · 夹 ' + dirs + ' · 文件 ' + (es.length - dirs) +
+        (list.free ? ' · 剩余 ' + fmtSize(list.free) : '');
+      $('#flNote').textContent = '左栏拖动到右栏＝上传，右栏拖到左栏＝下载；双击文件夹进入，双击文件直接搬。';
+    }
+
+    async function doMove(kind, srcPath){
+      if(busy){ setQ('正在传上一个，稍等…'); return; }
+      if(!srcPath){ return; }
+      busy = true;
+      setQ((kind === 'push' ? '本机 → 对端：' : '对端 → 本机：') + base(srcPath) + ' …');
+      try{
+        const body = kind === 'push'
+          ? {src: srcPath, code: code, dir: R.path}
+          : {path: srcPath, code: code, dir: L.path};
+        const r = await api('/api/files/' + kind, {
+          method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)
+        });
+        if(!r.ok){
+          setQ('失败：' + (r.error || ''));
+          alert('传输失败：' + (r.error || ''));
+        } else {
+          setQ('完成：' + (r.files || 1) + ' 个文件 · ' + fmtSize(r.bytes || 0));
+        }
+      }catch(e){
+        setQ('失败：' + (e && e.message ? e.message : e));
+      }
+      busy = false;
+      if(kind === 'push') rcLoad(R.path); else lcLoad(L.path);
+    }
+
+    function dropZone(el, acceptSide, kind){
+      el.addEventListener('dragover', ev=>{
+        if(drag && drag.side === acceptSide){
+          ev.preventDefault();
+          try{ ev.dataTransfer.dropEffect = 'copy'; }catch(_){}
+          el.classList.add('hot');
+        }
+      });
+      el.addEventListener('dragleave', ()=> el.classList.remove('hot'));
+      el.addEventListener('drop', ev=>{
+        ev.preventDefault();
+        el.classList.remove('hot');
+        if(!drag || drag.side !== acceptSide) return;
+        const src = join(drag.side === 'l' ? L.path : R.path, drag.name);
+        drag = null;
+        doMove(kind, src);
+      });
+    }
+
+    async function open(d){
+      code = d.device_code || '';
+      devName = d.name || '';
+      $('#flSub').textContent = (devName || fmtCode(code)) + ' · 左：本机 · 右：对端';
+      setQ('');
+      show('files');
+
+      const lr = await api('/api/files/roots');
+      const lsel = $('#lcRoot'); lsel.innerHTML = '';
+      (lr.roots || []).forEach(p=>{
+        const o = document.createElement('option'); o.value = p; o.textContent = p; lsel.appendChild(o);
+      });
+
+      const rr = await api('/api/xfer/roots?code=' + encodeURIComponent(code));
+      const rsel = $('#rcRoot'); rsel.innerHTML = '';
+      R.roots = rr.roots || [];
+      R.roots.forEach(p=>{
+        const o = document.createElement('option'); o.value = p; o.textContent = p; rsel.appendChild(o);
+      });
+
+      await lcLoad(lr.home || (lr.roots || [])[0] || '');
+      await rcLoad(R.roots[0] || '');
+    }
+
+    // ---- 绑定 ----
+    $('#lcRoot').onchange = ()=> lcLoad($('#lcRoot').value);
+    $('#lcOpen').onclick = ()=> lcLoad($('#lcPath').value.trim());
+    $('#lcUp').onclick = ()=> lcLoad(parentOf(L.path));
+    $('#lcMk').onclick = async ()=>{
+      const n = prompt('在本机新建文件夹，名字：');
+      if(!n) return;
+      const r = await api('/api/files/mkdir?path=' + encodeURIComponent(join(L.path, n)), {method:'POST'});
+      if(!r.ok) alert(r.error || '建不了这个文件夹');
+      lcLoad(L.path);
+    };
+
+    $('#rcRoot').onchange = ()=> rcLoad($('#rcRoot').value);
+    $('#rcOpen').onclick = ()=> rcLoad($('#rcPath').value.trim());
+    $('#rcUp').onclick = ()=> rcLoad(parentOf(R.path));
+    $('#rcMk').onclick = async ()=>{
+      const n = prompt('在对端新建文件夹，名字：');
+      if(!n) return;
+      const r = await api('/api/xfer/mkdir?code=' + encodeURIComponent(code) + '&path=' + encodeURIComponent(join(R.path, n)), {method:'POST'});
+      if(!r.ok) alert(r.error || '建不了这个文件夹');
+      rcLoad(R.path);
+    };
+    $('#flRefresh').onclick = ()=>{ lcLoad(L.path); rcLoad(R.path); };
+
+    // 浏览器选文件上传到对端当前目录（拖不进浏览器的那些文件走这条）
+    $('#rcDrop').addEventListener('dragover', ev=>{ if(!drag){ ev.preventDefault(); } });
+    $('#rcDrop').addEventListener('drop', ev=>{
+      if(drag) return;
+      ev.preventDefault();
+      const fs = Array.from((ev.dataTransfer && ev.dataTransfer.files) || []);
+      if(fs.length) uploadMany(fs);
+    });
+
+    async function uploadMany(files){
+      if(!R.path) return;
+      for(let i=0;i<files.length;i++){
+        const f = files[i];
+        setQ('上传 ' + (i+1) + '/' + files.length + '：' + f.name + '（' + fmtSize(f.size) + '）');
+        const r = await api('/api/xfer/upload?code=' + encodeURIComponent(code) +
+          '&dir=' + encodeURIComponent(R.path) + '&name=' + encodeURIComponent(f.name),
+          {method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:f});
+        if(!r.ok){ alert('上传失败：' + (r.error || '')); break; }
+      }
+      setQ('上传完成');
+      rcLoad(R.path);
+    }
+
+    dropZone($('#rcDrop'), 'l', 'push');
+    dropZone($('#lcDrop'), 'r', 'pull');
+
+    return {open, refresh(){ lcLoad(L.path); rcLoad(R.path); }};
+  })();
+
   $('#actFiles').onclick = async ()=>{
     const d = await pickDevice(); if(!d) return;
-    openFilesFor(d);
-  };
-  function openFilesFor(d){
-    $('#flSub').textContent = (d.name || fmtCode(d.device_code)) + ' · 浏览对端磁盘，互传文件';
-    show('files');
-    const roots = (state.s.xfer_roots || []);
-    const sel = $('#flRoot'); sel.innerHTML = '';
-    roots.forEach(r=>{
-      const o = document.createElement('option'); o.value = r; o.textContent = r; sel.appendChild(o);
-    });
-    const first = roots[0] || '';
-    $('#flPath').value = first;
-    flLoad(first);
-  }
-  $('#flRoot').onchange = ()=>{ $('#flPath').value = $('#flRoot').value; };
-  $('#flOpen').onclick = ()=> flLoad($('#flPath').value.trim());
-  $('#flParent').onclick = ()=>{
-    const p = (flCur || $('#flPath').value || '').replace(/[\\\/]+$/,'');
-    const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
-    if(i > 0) flLoad(p.slice(0, i)); else if(i === 0) flLoad(p[0]);
-  };
-  $('#flUpload').onclick = ()=> $('#flFile').click();
-  $('#flFile').onchange = async ()=>{
-    const files = Array.from($('#flFile').files || []);
-    if(!files.length || !flCur) return;
-    const note = $('#flNote');
-    for(let i=0;i<files.length;i++){
-      const f = files[i];
-      note.textContent = '正在上传 ' + (i+1) + '/' + files.length + '：' + f.name + '（' + fmtSize(f.size) + '）';
-      const r = await api('/api/xfer/upload?dir=' + encodeURIComponent(flCur) + '&name=' + encodeURIComponent(f.name),
-        {method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:f});
-      if(!r.ok){ alert('上传失败：' + (r.error||'')); break; }
-    }
-    $('#flFile').value = '';
-    note.textContent = '上传完成';
-    flLoad(flCur);
+    Files.open(d);
   };
 
-  async function flLoad(path){
-    const ul = $('#flList');
-    ul.innerHTML = '<li><span class="dot warn"></span>正在读对端目录…</li>';
-    const r = await api('/api/xfer/list?path=' + encodeURIComponent(path || ''));
-    if(!r.ok){
-      ul.innerHTML = '<li><span class="dot bad"></span>' + esc(r.error || '读不到目录') + '</li>';
-      $('#flNote').textContent = r.error || '';
-      return;
+  /* =================== 多设备（预览 / 分组 / 分组输入 / 批量分发） ===================
+     预览是「取一张就断」的缩略图，不是常驻多路流：十几台机器同时推流会把上行打满。
+     分组输入只打字、不碰鼠标——同一个鼠标坐标在不同分辨率上换算必然点歪，
+     一按下去就是十几台机器同时点错地方，所以不提供。 */
+  const Multi = (function(){
+    let devs = [], groups = {}, filter = '', timer = null, bigCode = '', bigTimer = null;
+
+    const arr = sel => Array.prototype.slice.call(document.querySelectorAll(sel));
+
+    function shotURL(code, w, q){
+      return '/api/rd/shot?code=' + encodeURIComponent(code) + '&w=' + w + '&q=' + q + '&t=' + Date.now();
     }
-    const list = r.list || {};
-    flCur = list.path || path || '';
-    $('#flPath').value = flCur;
-    const es = list.entries || [];
-    ul.innerHTML = '';
-    if(!es.length) ul.innerHTML = '<li><span class="dot"></span>这个目录是空的</li>';
-    es.forEach(e=>{
-      const li = document.createElement('li');
-      const full = flCur.replace(/[\\\/]+$/,'') + '/' + e.name;
-      const meta = e.dir ? (e.link ? '快捷方式' : '文件夹')
-        : fmtSize(e.size) + (e.mod ? ' · ' + new Date(e.mod).toLocaleDateString() : '');
-      li.innerHTML = '<span class="dot ' + (e.dir?'warn':'ok') + '"></span>' +
-        '<span class="nm">' + (e.dir ? '📁 ' : '📄 ') + esc(e.name) + '</span>' +
-        '<span class="meta">' + esc(meta) + '</span>';
-      if(e.dir){
-        li.style.cursor = 'pointer';
-        li.onclick = ()=> flLoad(full);
+
+    function tile(d){
+      const g = groups[d.device_code] || '';
+      const el = document.createElement('div');
+      el.className = 'mutile';
+      el.dataset.code = d.device_code;
+      el.innerHTML =
+        '<div class="mutop"><b>' + esc(d.name || fmtCode(d.device_code)) + '</b>' +
+        (g ? '<span class="badge gray">' + esc(g) + '</span>' : '') +
+        '<span class="dot ' + (d.online ? 'ok' : '') + '"></span></div>' +
+        '<div class="mushot"><img alt="" src="' + shotURL(d.device_code, 360, 45) + '"></div>' +
+        '<div class="mufoot"><label><input type="checkbox" class="muSel" checked> 选中</label>' +
+        '<button class="btn sm" data-act="rd">远控</button>' +
+        '<button class="btn sm" data-act="grp">分组</button></div>';
+      el.querySelector('.mushot img').onclick = ()=> big(d);
+      el.querySelector('[data-act="rd"]').onclick = async ()=>{
+        state.dev = d;
+        await startRemote('control');
+      };
+      el.querySelector('[data-act="grp"]').onclick = async ()=>{
+        const x = prompt('给「' + (d.name || d.device_code) + '」设分组（留空＝移出分组）', g);
+        if(x === null) return;
+        const r = await post('/api/groups', {code: d.device_code, group: x.trim()});
+        if(!r.ok){ alert(r.error || '保存失败'); return; }
+        groups = r.groups || {};
+        paint();
+      };
+      return el;
+    }
+
+    function paint(){
+      const grid = $('#muGrid');
+      if(!grid) return;
+      grid.innerHTML = '';
+      let ds = devs.slice();
+      if(filter === '__none') ds = ds.filter(d=> !groups[d.device_code]);
+      else if(filter) ds = ds.filter(d=> groups[d.device_code] === filter);
+      if(!ds.length){
+        grid.innerHTML = '<p class="muted">这里没有设备。先到「设备」页把设备加进来。</p>';
       } else {
-        const a = document.createElement('a');
-        a.className = 'btn sm';
-        a.textContent = '下载';
-        a.href = '/api/xfer/download?path=' + encodeURIComponent(full);
-        a.setAttribute('download','');
-        li.appendChild(a);
+        ds.forEach(d=> grid.appendChild(tile(d)));
       }
-      ul.appendChild(li);
-    });
-    const dirs = es.filter(e=>e.dir).length;
-    $('#flNote').textContent = '共 ' + es.length + ' 项 · 文件夹 ' + dirs + ' · 文件 ' + (es.length-dirs) +
-      (list.free ? ' · 对端剩余 ' + fmtSize(list.free) : '');
-  }
+
+      const names = Array.from(new Set(Object.keys(groups).map(k=> groups[k]).filter(Boolean))).sort();
+      const sel = $('#muGroup');
+      sel.innerHTML = '<option value="">全部</option>' +
+        names.map(n=> '<option value="' + esc(n) + '">' + esc(n) + '</option>').join('') +
+        '<option value="__none">未分组</option>';
+      sel.value = names.indexOf(filter) >= 0 ? filter : (filter === '__none' ? '__none' : '');
+
+      $('#muSub').textContent = '共 ' + devs.length + ' 台 · 在线 ' +
+        devs.filter(d=>d.online).length + ' · ' + (filter ? ('分组：' + (filter === '__none' ? '未分组' : filter)) : '全部设备');
+    }
+
+    async function load(){
+      const dr = await api('/api/devices');
+      devs = (dr && dr.devices) || [];
+      state.devs = devs;
+      const gr = await api('/api/groups');
+      groups = (gr && gr.groups) || {};
+    }
+
+    async function open(){
+      show('multi');
+      try{ await load(); }catch(e){}
+      paint();
+      startTick();
+    }
+
+    function refreshShots(){
+      arr('#muGrid .mushot img').forEach((img, i)=>{
+        const box = img.closest('.mutile');
+        if(!box) return;
+        setTimeout(()=>{
+          img.src = shotURL(box.dataset.code, 360, 45);
+        }, i * 120);
+      });
+    }
+
+    function startTick(){
+      stopTick();
+      timer = setInterval(()=>{
+        if($('#wsMulti').hidden) return;
+        refreshShots();
+      }, 3000);
+    }
+    function stopTick(){
+      if(timer){ clearInterval(timer); timer = null; }
+    }
+
+    function bigShot(){
+      if(!bigCode) return;
+      $('#muBigImg').src = shotURL(bigCode, 1280, 70);
+    }
+    function big(d){
+      bigCode = d.device_code;
+      $('#muBigName').textContent = d.name || fmtCode(d.device_code);
+      $('#muBig').hidden = false;
+      bigShot();
+      if(bigTimer) clearInterval(bigTimer);
+      bigTimer = setInterval(()=>{ if(!$('#muBig').hidden) bigShot(); }, 800);
+    }
+    function closeBig(){
+      $('#muBig').hidden = true;
+      bigCode = '';
+      if(bigTimer){ clearInterval(bigTimer); bigTimer = null; }
+    }
+
+    function selectedCodes(){
+      return arr('#muGrid .mutile')
+        .filter(t=> t.querySelector('.muSel') && t.querySelector('.muSel').checked)
+        .map(t=> t.dataset.code);
+    }
+
+    async function sendText(){
+      const text = $('#muText').value;
+      if(!text.trim()){ alert('先输入要发送的文字'); return; }
+      const codes = selectedCodes();
+      if(!codes.length){ alert('至少选中一台设备'); return; }
+      if(!confirm('把这段文字同时打进 ' + codes.length + ' 台设备？')) return;
+      const r = await post('/api/multi/key', {codes: codes, text: text, enter: $('#muEnter').checked});
+      if(!r.ok){ $('#muNote').textContent = r.error || '发送失败'; return; }
+      const bad = (r.results || []).filter(x=> !x.ok);
+      $('#muNote').textContent = '已发到 ' + (codes.length - bad.length) + ' 台' +
+        (bad.length ? ('；失败 ' + bad.length + ' 台：' + bad.map(b=> b.code + ' ' + b.err).join('；')) : '');
+    }
+
+    async function pushFiles(){
+      const codes = selectedCodes();
+      if(!codes.length){ alert('先选中设备'); return; }
+      const src = prompt('本机要分发的文件或文件夹（绝对路径）：', 'C:\\Users\\Public\\');
+      if(!src) return;
+      const dir = prompt('对端的落点目录：', 'C:\\Users\\Public');
+      if(!dir) return;
+      $('#muNote').textContent = '正在分发到 ' + codes.length + ' 台…';
+      const r = await post('/api/multi/files', {codes: codes, src: src, dir: dir});
+      if(!r.ok){ $('#muNote').textContent = r.error || '分发失败'; return; }
+      const bad = (r.results || []).filter(x=> !x.ok);
+      $('#muNote').textContent = '分发完成：成功 ' + ((r.results || []).length - bad.length) + ' 台' +
+        (bad.length ? ('；失败：' + bad.map(b=> b.code + ' ' + b.err).join('；')) : '');
+    }
+
+    $('#muBack').onclick = ()=>{ stopTick(); closeBig(); show('devices'); };
+    $('#muRefresh').onclick = ()=> refreshShots();
+    $('#muGroup').onchange = ()=>{ filter = $('#muGroup').value; paint(); };
+    $('#muPickAll').onclick = ()=> arr('#muGrid .muSel').forEach(c=> c.checked = true);
+    $('#muSend').onclick = sendText;
+    $('#muPush').onclick = pushFiles;
+    $('#muBigClose').onclick = closeBig;
+    $('#muBigRd').onclick = async ()=>{
+      const d = devs.find(x=> x.device_code === bigCode);
+      if(!d) return;
+      closeBig();
+      state.dev = d;
+      await startRemote('control');
+    };
+
+    return {open};
+  })();
+
+  /* =================== 远程终端（5.2） ===================
+     不引外网 xterm.js：整个界面是本机一次性页面，离线也得能用。
+     这里自带一个够用的 VT100/xterm-256color 渲染器：SGR 颜色、光标定位、
+     清屏/清行、插删行、滚动区（vim / top 依赖它）、UTF-8 与全角字符。
+     Kitty / Sixel 这类图片协议只做识别并提示，不在网格里画位图。 */
+  const Term = (function(){
+    let cols = 100, rows = 30, fontSize = 13;
+    let lines = [], cells = [], lineEls = [], histEl = null, screenEl = null, scrollEl = null, curEl = null;
+    let imgLayer = null, imgOffBase = 0, kittyBuf = '';
+    let cur = {x:0, y:0}, attr = {}, saved = null, top = 0, bot = 29, wrapPending = false;
+    let dirty = new Set(), raf = 0, charW = 8, lineH = 17;
+    let decode = null, stack = [], textBuf = '';
+    const histMax = 600;
+
+    const baseAttr = () => ({fg:null, bg:null, b:0, u:0, i:0, rv:0});
+    const NAMED = ['#1c1f26','#e05c5c','#4fbf6a','#d8b24a','#4f8ef7','#c47ad6','#4fc3d0','#cfd6e4',
+                   '#5a6272','#ff7b7b','#6ee08a','#f0cd6a','#7aa8ff','#e39cf0','#6fdfe8','#ffffff'];
+
+    function color256(n){
+      n = Number(n) || 0;
+      if(n < 16) return NAMED[n] || null;
+      if(n < 232){ const i = n-16, r = Math.floor(i/36), g = Math.floor((i%36)/6), b = i%6;
+        const f = v => v===0 ? 0 : 55 + v*40; return 'rgb('+f(r)+','+f(g)+','+f(b)+')'; }
+      const v = 8 + (n-232)*10; return 'rgb('+v+','+v+','+v+')';
+    }
+
+    function styleOf(a, inverse){
+      const st = [];
+      const rev = !!a.rv !== !!inverse;
+      if(a.fg) st.push('color:' + (rev ? (a.bg || '#0d1015') : a.fg));
+      else if(rev) st.push('color:#0d1015');
+      if(a.bg) st.push('background:' + (rev ? (a.fg || '#d7dce5') : a.bg));
+      else if(rev) st.push('background:#d7dce5');
+      if(a.b) st.push('font-weight:700');
+      if(a.i) st.push('font-style:italic');
+      if(a.u) st.push('text-decoration:underline');
+      return st.join(';');
+    }
+
+    function rowHTML(row){
+      let out = '', run = '', rst = null;
+      for(let x=0;x<row.length;x++){
+        const c = row[x];
+        if(c.ch === '' ) continue;
+        const st = styleOf(c.a || baseAttr());
+        if(st !== rst){ if(run) out += rst ? '<span style="'+rst+'">'+esc(run)+'</span>' : esc(run); run = ''; rst = st; }
+        run += c.ch;
+      }
+      if(run) out += rst ? '<span style="'+rst+'">'+esc(run)+'</span>' : esc(run);
+      return out || '&nbsp;';
+    }
+
+    function blankRow(){
+      const r = new Array(cols);
+      for(let x=0;x<cols;x++) r[x] = {ch:' ', a:baseAttr()};
+      return r;
+    }
+
+    function init(c, r){
+      cols = Math.max(20, c|0); rows = Math.max(6, r|0);
+      lines = []; cells = []; dirty.clear();
+      top = 0; bot = rows - 1; cur = {x:0, y:0}; attr = baseAttr(); saved = null; wrapPending = false;
+      for(let i=0;i<rows;i++) cells.push(blankRow());
+      screenEl.innerHTML = ''; lineEls = [];
+      imgLayer = document.createElement('div');
+      imgLayer.className = 'timglay';
+      screenEl.appendChild(imgLayer);
+      imgOffBase = 0; kittyBuf = '';
+      for(let i=0;i<rows;i++){
+        const d = document.createElement('div');
+        d.className = 'trow';
+        screenEl.appendChild(d);
+        lineEls.push(d);
+        dirty.add(i);
+      }
+      curEl = document.createElement('div');
+      curEl.className = 'tcur';
+      screenEl.appendChild(curEl);
+      measure();
+      render();
+    }
+
+    function measure(){
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font:inherit';
+      probe.textContent = 'MMMMMMMMMM';
+      screenEl.appendChild(probe);
+      charW = Math.max(4, probe.getBoundingClientRect().width / 10);
+      probe.remove();
+      lineH = fontSize * 1.35;
+      screenEl.style.fontSize = fontSize + 'px';
+    }
+
+    function render(){
+      for(const i of dirty){ if(lineEls[i]) lineEls[i].innerHTML = rowHTML(cells[i]); }
+      dirty.clear();
+      if(curEl){
+        curEl.style.left = (cur.x * charW) + 'px';
+        curEl.style.top = (cur.y * lineH + (fontSize*0.12)) + 'px';
+        curEl.style.width = charW + 'px';
+        curEl.style.height = (lineH - 2) + 'px';
+      }
+      stick();
+    }
+
+    function schedule(){
+      if(raf) return;
+      raf = requestAnimationFrame(()=>{ raf = 0; render(); });
+    }
+
+    function atBottom(){
+      return scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 6;
+    }
+    function stick(){ if(atBottom()) scrollEl.scrollTop = scrollEl.scrollHeight; }
+
+    function pushHist(rowHTMLText){
+      if(!histEl) return;
+      const d = document.createElement('div');
+      d.className = 'trow';
+      d.innerHTML = rowHTMLText;
+      histEl.appendChild(d);
+      while(histEl.childElementCount > histMax) histEl.removeChild(histEl.firstChild);
+    }
+
+    function scrollUp(n){
+      n = n || 1;
+      for(let k=0;k<n;k++){
+        if(top === 0 && bot === rows-1){
+          // 全屏滚动：顶上那行进历史
+          pushHist(rowHTML(cells[0]));
+          cells.shift(); cells.push(blankRow());
+          for(let i=0;i<rows;i++) dirty.add(i);
+        } else {
+          const keep = cells.splice(top, 1)[0];
+          for(let x=0;x<keep.length;x++) keep[x] = {ch:' ', a:baseAttr()};
+          cells.splice(bot, 0, keep);
+          for(let i=top;i<=bot;i++) dirty.add(i);
+        }
+      }
+      shiftImages(lineH * n);
+    }
+    function scrollDown(n){
+      n = n || 1;
+      for(let k=0;k<n;k++){
+        const keep = cells.splice(bot, 1)[0];
+        for(let x=0;x<keep.length;x++) keep[x] = {ch:' ', a:baseAttr()};
+        cells.splice(top, 0, keep);
+        for(let i=top;i<=bot;i++) dirty.add(i);
+      }
+      shiftImages(-lineH * n);
+    }
+
+    function lineFeed(){
+      if(cur.y === bot) scrollUp(1);
+      else if(cur.y < rows-1) cur.y++;
+    }
+    function put(ch, wide){
+      if(wrapPending){ cur.x = 0; lineFeed(); wrapPending = false; }
+      const row = cells[cur.y];
+      if(!row) return;
+      row[cur.x] = {ch:ch, a:Object.assign({}, attr)};
+      dirty.add(cur.y);
+      const w = wide ? 2 : 1;
+      if(wide && cur.x + 1 < cols){ row[cur.x+1] = {ch:'', a:Object.assign({}, attr)}; }
+      cur.x += w;
+      if(cur.x >= cols){
+        if(wrapPending === false && cur.x > cols) cur.x = cols - 1;
+        cur.x = cols - 1;
+        wrapPending = true;
+      }
+    }
+
+    function sgr(params){
+      const ps = params.length ? params.split(';').map(v => v === '' ? 0 : parseInt(v, 10)) : [0];
+      for(let i=0;i<ps.length;i++){
+        const p = ps[i] || 0;
+        if(p === 0) attr = baseAttr();
+        else if(p === 1) attr.b = 1;
+        else if(p === 2) attr.b = 0;
+        else if(p === 3) attr.i = 1;
+        else if(p === 4) attr.u = 1;
+        else if(p === 7) attr.rv = 1;
+        else if(p === 22) attr.b = 0;
+        else if(p === 23) attr.i = 0;
+        else if(p === 24) attr.u = 0;
+        else if(p === 27) attr.rv = 0;
+        else if(p >= 30 && p <= 37) attr.fg = color256(p-30);
+        else if(p === 39) attr.fg = null;
+        else if(p >= 40 && p <= 47) attr.bg = color256(p-40);
+        else if(p === 49) attr.bg = null;
+        else if(p >= 90 && p <= 97) attr.fg = color256(8 + p-90);
+        else if(p >= 100 && p <= 107) attr.bg = color256(8 + p-100);
+        else if(p === 38 || p === 48){
+          const target = p === 38 ? 'fg' : 'bg';
+          if(ps[i+1] === 5){ attr[target] = color256(ps[i+2]); i += 2; }
+          else if(ps[i+1] === 2){ attr[target] = 'rgb(' + (ps[i+2]||0) + ',' + (ps[i+3]||0) + ',' + (ps[i+4]||0) + ')'; i += 4; }
+        }
+      }
+      for(let y=0;y<rows;y++) dirty.add(y);
+    }
+
+    function csi(body, fin){
+      // 参数里带 ? 或 > 的是私有序列，只认「关掉/打开某种模式」，不实现
+      if(body[0] === '?' || body[0] === '>' || body[0] === '!') return;
+      const arg = body === '' ? [] : body.split(';').map(v => v === '' ? 0 : parseInt(v, 10));
+      const n = arg.length ? (arg[0] || 1) : 1;
+      switch(fin){
+        case 'm': sgr(body); return;
+        case 'A': cur.y = Math.max(top, cur.y - n); break;
+        case 'B': cur.y = Math.min(bot, cur.y + n); break;
+        case 'C': cur.x = Math.min(cols-1, cur.x + n); break;
+        case 'D': cur.x = Math.max(0, cur.x - n); break;
+        case 'E': cur.y = Math.min(bot, cur.y + n); cur.x = 0; break;
+        case 'F': cur.y = Math.max(top, cur.y - n); cur.x = 0; break;
+        case 'G': cur.x = Math.min(cols-1, Math.max(0, n-1)); break;
+        case 'd': cur.y = Math.min(bot, Math.max(top, n-1)); break;
+        case 'H': case 'f': {
+          const r = arg[0] || 1, c = arg[1] || 1;
+          cur.y = Math.min(bot, Math.max(top, r-1));
+          cur.x = Math.min(cols-1, Math.max(0, c-1));
+          break;
+        }
+        case 'J': {
+          const mode = arg[0] || 0;
+          if(mode === 2 || mode === 3){
+            for(let y=0;y<rows;y++) cells[y] = blankRow();
+            for(let y=0;y<rows;y++) dirty.add(y);
+          } else if(mode === 1){
+            for(let y=0;y<=cur.y;y++){ cells[y] = blankRow(); dirty.add(y); }
+            for(let x=0;x<=cur.x;x++) cells[cur.y][x] = {ch:' ', a:baseAttr()};
+          } else {
+            for(let y=cur.y;y<rows;y++){ cells[y] = blankRow(); dirty.add(y); }
+          }
+          break;
+        }
+        case 'K': {
+          const mode = arg[0] || 0;
+          if(mode === 2){
+            cells[cur.y] = blankRow();
+          } else if(mode === 1){
+            for(let x=0;x<=cur.x;x++) cells[cur.y][x] = {ch:' ', a:baseAttr()};
+          } else {
+            for(let x=cur.x;x<cols;x++) cells[cur.y][x] = {ch:' ', a:baseAttr()};
+          }
+          dirty.add(cur.y);
+          break;
+        }
+        case 'L': scrollDown(n); break;
+        case 'M': scrollUp(n); break;
+        case 'P': {
+          const row = cells[cur.y];
+          row.splice(cur.x, n);
+          while(row.length < cols) row.push({ch:' ', a:baseAttr()});
+          dirty.add(cur.y);
+          break;
+        }
+        case '@': {
+          const row = cells[cur.y];
+          for(let k=0;k<n;k++) row.splice(cur.x, 0, {ch:' ', a:baseAttr()});
+          row.length = cols;
+          dirty.add(cur.y);
+          break;
+        }
+        case 'S': scrollUp(n); break;
+        case 'T': scrollDown(n); break;
+        case 'r': {
+          top = Math.max(0, (arg[0] || 1) - 1);
+          bot = Math.min(rows-1, (arg[1] || rows) - 1);
+          if(bot <= top){ top = 0; bot = rows-1; }
+          cur.x = 0; cur.y = top;
+          for(let y=0;y<rows;y++) dirty.add(y);
+          break;
+        }
+        case 's': saved = {x:cur.x, y:cur.y}; break;
+        case 'u': if(saved){ cur.x = saved.x; cur.y = saved.y; } break;
+        default: return;
+      }
+      if(fin !== 'm') wrapPending = false;
+    }
+
+    function feed(bytes){
+      // TextDecoder 流式解码：一个汉字可能被拆在两次网络分片里
+      textBuf += (typeof bytes === 'string') ? bytes : decode.decode(bytes, {stream:true});
+      let i = 0;
+      while(i < textBuf.length){
+        const ch = textBuf[i];
+        if(stack.length){
+          const topSt = stack[stack.length-1];
+          if(topSt.type === 'esc'){
+            if(ch === '['){ topSt.type = 'csi'; topSt.body = ''; i++; continue; }
+            if(ch === ']'){ topSt.type = 'osc'; i++; continue; }
+            if(ch === 'P'){ topSt.type = 'dcs'; topSt.body = ''; i++; continue; }
+            if(ch === '_'){ topSt.type = 'apc'; topSt.body = ''; i++; continue; }
+            if(ch === '7'){ saved = {x:cur.x, y:cur.y}; stack.pop(); i++; continue; }
+            if(ch === '8'){ if(saved){ cur.x = saved.x; cur.y = saved.y; } stack.pop(); i++; continue; }
+            if(ch === 'M'){ if(cur.y === top) scrollDown(1); else cur.y = Math.max(top, cur.y-1); stack.pop(); i++; continue; }
+            if(ch === 'D'){ lineFeed(); stack.pop(); i++; continue; }
+            if(ch === 'E'){ cur.x = 0; lineFeed(); stack.pop(); i++; continue; }
+            stack.pop(); i++; continue;
+          }
+          if(topSt.type === 'csi'){
+            if(ch >= '@' && ch <= '~'){ stack.pop(); csi(topSt.body, ch); i++; continue; }
+            topSt.body += ch; i++; continue;
+          }
+          // OSC 扔掉（标题、超链接）；DCS / APC 里装的可能是图（Sixel / Kitty）
+          if(ch === '\x07'){
+            const st = stack.pop();
+            if(st.type === 'dcs') dcsPayload(st.body || '');
+            else if(st.type === 'apc') apcPayload(st.body || '');
+            i++; continue;
+          }
+          if(ch === '\x1b' && textBuf[i+1] === '\\'){
+            const st = stack.pop();
+            if(st.type === 'dcs') dcsPayload(st.body || '');
+            else if(st.type === 'apc') apcPayload(st.body || '');
+            i += 2; continue;
+          }
+          if(topSt.type !== 'osc') topSt.body = (topSt.body || '') + ch;
+          i++; continue;
+        }
+        if(ch === '\x1b'){ stack.push({type:'esc'}); i++; continue; }
+        if(ch === '\r'){ cur.x = 0; wrapPending = false; i++; continue; }
+        if(ch === '\n'){ lineFeed(); wrapPending = false; i++; continue; }
+        if(ch === '\b'){ if(cur.x > 0) cur.x--; wrapPending = false; i++; continue; }
+        if(ch === '\t'){ const nx = (cur.x + 8) & ~7; cur.x = Math.min(cols-1, nx); i++; continue; }
+        if(ch === '\x07' || ch === '\x00'){ i++; continue; }
+        if(ch < ' '){ i++; continue; }
+        const cp = textBuf.codePointAt(i);
+        const s = String.fromCodePoint(cp);
+        put(s, isWide(cp));
+        i += s.length;
+      }
+      // 只留下未完成的部分（比如半个转义序列）
+      textBuf = stack.length ? textBuf.slice(0) : '';
+      if(!stack.length) textBuf = '';
+      else {
+        // 保留从最后一个 ESC 起的尾巴
+        const p = textBuf.lastIndexOf('\x1b');
+        textBuf = p > 0 ? textBuf.slice(p) : (p === 0 ? textBuf : '');
+      }
+      schedule();
+    }
+
+    /* ---- 图片协议：Sixel / Kitty（V5.2） ----
+       终端里的图和网页里的图不是一回事：它插在输出流里、占若干行，后面的输出接着往下排。
+       所以这里画完图就把光标往下推，跟真终端一个行为。图单独放一层，滚动时整体平移。 */
+    const SIXEL_DEF = [[0,0,0],[205,0,0],[0,205,0],[205,205,0],[0,0,238],[205,0,205],[0,205,205],
+                       [229,229,229],[127,127,127],[255,0,0],[0,255,0],[255,255,0],[92,92,255],
+                       [255,0,255],[0,255,255],[255,255,255]];
+
+    function apcPayload(body){
+      // Kitty：ESC _ G <k=v,...> ;<base64> ESC \
+      if(!body || body[0] !== 'G') return;
+      kittyImage(body.slice(1));
+    }
+
+    function dcsPayload(body){
+      // Sixel：ESC P <params> q <data> ESC \
+      if(!body) return;
+      const q = body.indexOf('q');
+      if(q < 0) return;
+      if(q > 0 && !/^[\d;]*$/.test(body.slice(0, q))) return;
+      sixelImage(body.slice(q + 1));
+    }
+
+    function shiftImages(up){
+      imgOffBase += up;
+      if(!imgLayer) return;
+      for(const el of imgLayer.children){
+        const off = parseFloat(el.dataset.off || '0');
+        el.style.top = (off - imgOffBase) + 'px';
+      }
+    }
+
+    function drawImageEl(el, wPx, hPx, cw, chh){
+      if(!imgLayer) return;
+      cw = Math.max(1, cw | 0); chh = Math.max(1, chh | 0);
+      const yBefore = cur.y, baseBefore = imgOffBase;
+      el.className = 'timg';
+      el.style.left = (cur.x * charW) + 'px';
+      el.style.width = (cw * charW) + 'px';
+      el.style.height = (chh * lineH) + 'px';
+      imgLayer.appendChild(el);
+      // 占位：把光标推到图下面（这一步可能触发滚动，所以 off 要带上滚动前的偏移）
+      cur.x = 0;
+      for(let i=0;i<chh;i++) lineFeed();
+      const off = yBefore * lineH + baseBefore;
+      el.dataset.off = off;
+      el.style.top = (off - imgOffBase) + 'px';
+      schedule();
+    }
+
+    function kittyImage(rest){
+      const semi = rest.indexOf(';');
+      const head = semi >= 0 ? rest.slice(0, semi) : rest;
+      const data = semi >= 0 ? rest.slice(semi + 1) : '';
+      const kv = {};
+      head.split(',').forEach(p => {
+        if(!p) return;
+        const e = p.indexOf('=');
+        if(e > 0) kv[p.slice(0, e)] = p.slice(e + 1); else kv[p] = '1';
+      });
+      if(kv.m === '1'){ kittyBuf += data; return; }   // 分块：攒齐再画
+      const b64 = (kittyBuf + data).replace(/\s+/g, '');
+      kittyBuf = '';
+      const f = kv.f || '32';
+      const w = parseInt(kv.s || '0', 10), h = parseInt(kv.v || '0', 10);
+      const cwWant = parseInt(kv.c || '0', 10), chWant = parseInt(kv.r || '0', 10);
+      if(f === '100'){
+        const im = new Image();
+        im.onload = () => {
+          const cw = cwWant || Math.ceil(im.width / charW);
+          const chh = chWant || Math.ceil(im.height / lineH);
+          drawImageEl(im, im.width, im.height, cw, chh);
+        };
+        im.src = 'data:image/png;base64,' + b64;
+        return;
+      }
+      if(!w || !h || !b64.length) return;
+      let raw;
+      try { raw = atob(b64); } catch(e){ return; }
+      const bpp = f === '24' ? 3 : 4;
+      if(raw.length < w * h * bpp) return;
+      const px = new Uint8ClampedArray(w * h * 4);
+      for(let i=0, j=0, k=0; i < w*h; i++, j += bpp){
+        px[k++] = raw.charCodeAt(j);
+        px[k++] = raw.charCodeAt(j+1);
+        px[k++] = raw.charCodeAt(j+2);
+        px[k++] = bpp === 4 ? raw.charCodeAt(j+3) : 255;
+      }
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      cv.getContext('2d').putImageData(new ImageData(px, w, h), 0, 0);
+      drawImageEl(cv, w, h, cwWant || Math.ceil(w / charW), chWant || Math.ceil(h / lineH));
+    }
+
+    function sixelImage(s){
+      const pal = SIXEL_DEF.map(c => c.slice());
+      let curColor = 0, x = 0, band = 0, maxX = 0, maxY = 0, rep = 0;
+      const pts = new Map();          // 稀疏存：sixel 常常大片透明，逐像素数组浪费
+      const paint = (bits) => {
+        for(let b=0;b<6;b++){
+          if(!(bits & (1 << b))) continue;
+          const y = band * 6 + b;
+          if(x > 4095 || y > 4095) continue;
+          pts.set(y * 4096 + x, curColor);
+          if(x + 1 > maxX) maxX = x + 1;
+          if(y + 1 > maxY) maxY = y + 1;
+        }
+        x++;
+      };
+      let i = 0;
+      while(i < s.length){
+        const ch = s[i];
+        if(ch === '"'){                       // "Pan;Pad;Ph;Pv 图像尺寸声明，按实际像素算就行
+          let j = i + 1;
+          while(j < s.length && /[0-9;]/.test(s[j])) j++;
+          i = j; continue;
+        }
+        if(ch === '#'){                       // 选色 / 定义颜色
+          let j = i + 1, buf = '';
+          while(j < s.length && /[0-9;]/.test(s[j])){ buf += s[j]; j++; }
+          const a = buf.split(';').filter(v => v !== '').map(v => parseInt(v, 10));
+          if(a.length >= 4 && a[1] === 2){
+            const idx = a[0];
+            while(pal.length <= idx) pal.push([0,0,0]);
+            pal[idx] = [Math.round(a[2]*255/100), Math.round(a[3]*255/100), Math.round(a[4]*255/100)];
+          } else if(a.length >= 1 && !isNaN(a[0])){
+            curColor = a[0];
+            while(pal.length <= curColor) pal.push([0,0,0]);
+          }
+          i = j; continue;
+        }
+        if(ch === '!'){
+          let j = i + 1, buf = '';
+          while(j < s.length && /[0-9]/.test(s[j])){ buf += s[j]; j++; }
+          rep = parseInt(buf || '1', 10) || 1;
+          i = j; continue;
+        }
+        if(ch === '$'){ x = 0; i++; continue; }
+        if(ch === '-'){ band++; x = 0; i++; continue; }
+        if(ch >= '?' && ch <= '~'){
+          const bits = ch.charCodeAt(0) - 0x3f;
+          const n = rep || 1;
+          for(let k=0;k<n;k++) paint(bits);
+          rep = 0; i++; continue;
+        }
+        rep = 0; i++;
+      }
+      if(!maxX || !maxY) return;
+      const px = new Uint8ClampedArray(maxX * maxY * 4);
+      for(let y=0;y<maxY;y++){
+        for(let xx=0;xx<maxX;xx++){
+          const c = pts.get(y * 4096 + xx);
+          if(c === undefined) continue;      // 透明
+          const rgb = pal[c] || [255,255,255];
+          const o = (y * maxX + xx) * 4;
+          px[o] = rgb[0]; px[o+1] = rgb[1]; px[o+2] = rgb[2]; px[o+3] = 255;
+        }
+      }
+      const cv = document.createElement('canvas');
+      cv.width = maxX; cv.height = maxY;
+      cv.getContext('2d').putImageData(new ImageData(px, maxX, maxY), 0, 0);
+      // 等比缩到字符格：宽度先落到整列，高度按比例换算成行
+      const cw = Math.max(1, Math.ceil(maxX / charW));
+      const scale = (cw * charW) / maxX;
+      const chh = Math.max(1, Math.ceil((maxY * scale) / lineH));
+      drawImageEl(cv, maxX, maxY, cw, chh);
+    }
+
+    function isWide(cp){
+      return (cp >= 0x1100 && (
+        cp <= 0x115f || cp === 0x2329 || cp === 0x232a ||
+        (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) ||
+        (cp >= 0xac00 && cp <= 0xd7a3) ||
+        (cp >= 0xf900 && cp <= 0xfaff) ||
+        (cp >= 0xfe10 && cp <= 0xfe19) ||
+        (cp >= 0xfe30 && cp <= 0xfe6f) ||
+        (cp >= 0xff00 && cp <= 0xff60) ||
+        (cp >= 0xffe0 && cp <= 0xffe6) ||
+        (cp >= 0x1f300 && cp <= 0x1f9ff) ||
+        (cp >= 0x20000 && cp <= 0x3fffd)));
+    }
+
+    function keySeq(e){
+      const k = e.key;
+      if(e.ctrlKey && !e.altKey && !e.metaKey){
+        if(k.length === 1){
+          const c = k.toUpperCase().charCodeAt(0);
+          if(c >= 64 && c <= 95) return String.fromCharCode(c - 64);
+          if(k === ' ') return '\x00';
+        }
+      }
+      if(e.altKey && k.length === 1) return '\x1b' + k;
+      switch(k){
+        case 'Enter': return '\r';
+        case 'Backspace': return '\x7f';
+        case 'Tab': return e.shiftKey ? '\x1b[Z' : '\t';
+        case 'Escape': return '\x1b';
+        case 'ArrowUp': return '\x1b[A';
+        case 'ArrowDown': return '\x1b[B';
+        case 'ArrowRight': return '\x1b[C';
+        case 'ArrowLeft': return '\x1b[D';
+        case 'Home': return '\x1b[H';
+        case 'End': return '\x1b[F';
+        case 'Insert': return '\x1b[2~';
+        case 'Delete': return '\x1b[3~';
+        case 'PageUp': return '\x1b[5~';
+        case 'PageDown': return '\x1b[6~';
+        case 'F1': return '\x1bOP';
+        case 'F2': return '\x1bOQ';
+        case 'F3': return '\x1bOR';
+        case 'F4': return '\x1bOS';
+        case 'F5': return '\x1b[15~';
+        case 'F6': return '\x1b[17~';
+        default: if(k.length === 1) return k;
+      }
+      return '';
+    }
+
+    /* 管道模式没有命令回显：把键入的字符在本地画出来，看着才像终端。
+       只处理可打印字符、退格、回车、制表符；方向键这类编辑键由远端自己处理，
+       本地不追行缓冲，避免两边对不上。 */
+    function echoLocal(text){
+      const s = String(text || '');
+      let i = 0;
+      while(i < s.length){
+        const ch = s[i];
+        if(ch === '\x1b'){
+          // 整段跳过转义序列：方向键、功能键这些不在本地画
+          i++;
+          const n = s[i];
+          if(n === '['){
+            i++;
+            while(i < s.length && (s[i] < '\x40' || s[i] > '\x7e')) i++;
+            i++;
+          } else if(n === 'O'){ i += 2; }
+          else { i++; }
+          continue;
+        }
+        if(ch === '\r'){ cur.x = 0; lineFeed(); }
+        else if(ch === '\x7f' || ch === '\b'){
+          if(cur.x > 0){
+            cur.x--;
+            const r = cells[cur.y];
+            if(r){ r[cur.x] = {ch:' ', a:Object.assign({}, attr)}; dirty.add(cur.y); }
+          }
+        }
+        else if(ch === '\x07' || ch === '\n'){ }
+        else if(ch === '\t'){ const k = 8 - (cur.x % 8); for(let j=0;j<k;j++) put(' ', false); }
+        else if(ch >= ' '){
+          const c0 = ch.charCodeAt(0);
+          put(ch, c0 >= 0x1100);
+        }
+        i++;
+      }
+      schedule();
+    }
+
+    return {
+      init, feed, schedule, echoLocal,
+      get cols(){ return cols; }, get rows(){ return rows; },
+      setFont(v){ fontSize = Math.max(9, Math.min(22, v)); if(screenEl){ screenEl.style.fontSize = fontSize+'px'; measure(); } },
+      getFont(){ return fontSize; },
+      bind(scroll, screen, hist){
+        scrollEl = scroll; screenEl = screen; histEl = hist;
+        decode = new TextDecoder('utf-8');
+        screenEl.style.fontSize = fontSize + 'px';
+      },
+      resetSize(c, r){ init(c, r); },
+      clearHist(){ if(histEl) histEl.innerHTML = ''; },
+      key: keySeq,
+      measure
+    };
+  })();
+
+  /* ---- 终端会话：一条输出流 + 一个输入口 ---- */
+  const TermSession = (function(){
+    let code = '', self = false, who = '', ac = null, alive = false, opening = false;
+    let inQ = [], inTimer = null, rsTimer = null, lastCols = 0, lastRows = 0;
+    let font = 13, pipeMode = false;
+
+    function reset(cols, rows){
+      Term.bind($('#termScroll'), $('#termScreen'), $('#termHist'));
+      Term.setFont(font);
+      Term.init(cols, rows);
+      lastCols = cols; lastRows = rows;
+    }
+
+    async function shells(){
+      const r = await api('/api/term/shells?code=' + encodeURIComponent(code));
+      const sel = $('#tmShell'); sel.innerHTML = '';
+      (r.shells || []).forEach(s=>{
+        const o = document.createElement('option');
+        o.value = s.path || '';
+        o.textContent = s.name || s.id || '默认';
+        sel.appendChild(o);
+      });
+      if(!sel.childElementCount){
+        const o = document.createElement('option'); o.value=''; o.textContent='默认 shell'; sel.appendChild(o);
+      }
+      if(r.pty_issue) $('#tmMode').textContent = '注意：' + r.pty_issue;
+    }
+
+    async function open(name, selfFlag){
+      who = name || ''; self = !!selfFlag; opening = true;
+      alive = false; inQ = [];
+      $('#tmSub').textContent = who + ' · 命令行';
+      $('#termHist').innerHTML = '';
+      // 先按容器算一个大致尺寸，拿它开会话，再按真实字符宽校准一次
+      const box = $('#termScroll').getBoundingClientRect();
+      const cols0 = Math.max(20, Math.floor((box.width - 24) / 7.8));
+      const rows0 = Math.max(6, Math.floor((box.height - 20) / (font*1.35)));
+      reset(cols0, rows0);
+      $('#tmMode').textContent = '正在打开终端…';
+
+      const q = new URLSearchParams({
+        code: code, cols: String(cols0), rows: String(rows0),
+        shell: $('#tmShell').value || '', cwd: $('#tmCwd').value.trim() || ''
+      });
+      const r = await api('/api/term/open?' + q.toString(), {method:'POST'});
+      opening = false;
+      if(!r.ok){ $('#tmMode').textContent = '打不开：' + (r.error || ''); Term.feed('\r\n[雲远程] 打不开终端：' + (r.error||'') + '\r\n'); return; }
+      alive = true;
+      pipeMode = (r.mode === 'pipe');
+      $('#tmMode').textContent = (r.mode === 'pipe' ? '管道终端（降级）' : '伪终端') + (r.note ? ' · ' + r.note : '');
+      pump();
+      calibrate();
+      $('#termScroll').focus();
+    }
+
+    function calibrate(){
+      // 用真实字符宽度再算一次，并告诉被控端
+      const s = $('#termScreen');
+      if(!s) return;
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
+      probe.textContent = 'MMMMMMMMMM';
+      s.appendChild(probe);
+      const cw = Math.max(4, probe.getBoundingClientRect().width / 10);
+      probe.remove();
+      const el = $('#termScroll');
+      const cols = Math.max(20, Math.floor((el.clientWidth - 24) / cw));
+      const rows = Math.max(6, Math.floor((el.clientHeight - 20) / (font*1.35)));
+      if(cols !== lastCols || rows !== lastRows){
+        Term.resetSize(cols, rows);
+        lastCols = cols; lastRows = rows;
+        pushResize();
+      }
+    }
+
+    async function pump(){
+      try{
+        const res = await fetch('/api/term/stream?code=' + encodeURIComponent(code), {cache:'no-store'});
+        if(!res.body){ Term.feed('\r\n[雲远程] 没有输出流\r\n'); return; }
+        ac = new AbortController();
+        const rd = res.body.getReader();
+        while(true){
+          const {done, value} = await rd.read();
+          if(done) break;
+          if(value) Term.feed(value);
+        }
+        Term.schedule();
+        alive = false;
+      }catch(e){
+        if(alive) Term.feed('\r\n[雲远程] 输出流中断：' + (e && e.message ? e.message : e) + '\r\n');
+      }
+    }
+
+    function send(data){
+      if(!alive || !data) return;
+      if(pipeMode) Term.echoLocal(data);
+      inQ.push(data);
+      if(inTimer) return;
+      inTimer = setTimeout(async ()=>{
+        inTimer = null;
+        const body = inQ.join(''); inQ = [];
+        try{
+          await fetch('/api/term/input?code=' + encodeURIComponent(code), {
+            method:'POST', headers:{'Content-Type':'application/octet-stream'}, body
+          });
+        }catch(e){}
+      }, 12);
+    }
+
+    function pushResize(){
+      if(!alive) return;
+      if(rsTimer) clearTimeout(rsTimer);
+      rsTimer = setTimeout(()=>{
+        rsTimer = null;
+        fetch('/api/term/resize?code=' + encodeURIComponent(code) +
+          '&cols=' + lastCols + '&rows=' + lastRows, {method:'POST'}).catch(()=>{});
+      }, 120);
+    }
+
+    async function restart(){
+      const wasCode = code, wasSelf = self;
+      await close(true);
+      code = wasCode;
+      await open(who, wasSelf);
+    }
+
+    async function close(keepView){
+      alive = false;
+      pipeMode = false;
+      try{ if(ac) ac.abort(); }catch(e){}
+      if(code){
+        try{ await fetch('/api/term/close?code=' + encodeURIComponent(code), {method:'POST'}); }catch(e){}
+      }
+      if(!keepView){
+        $('#tmMode').textContent = '—';
+        const s = $('#termScreen'); if(s) s.innerHTML = '';
+        const h = $('#termHist'); if(h) h.innerHTML = '';
+      }
+    }
+
+    function stop(){ if(alive || $('#wsTerm') && !$('#wsTerm').hidden) close(true); }
+
+    return {
+      open, close, stop, restart, send, pushResize, calibrate,
+      setCode(c, isSelf){ code = c; self = isSelf; },
+      get alive(){ return alive; },
+      shells,
+      setFont(v){ font = Math.max(9, Math.min(22, v)); Term.setFont(font); calibrate(); },
+      getFont(){ return font; }
+    };
+  })();
+
+  /* ---- 终端页的按钮与键盘 ---- */
+  let termResizeT = null;
+  $('#actTerm').onclick = async ()=>{
+    const d = await pickDevice(); if(!d) return;
+    const code = d.device_code || d.code || '';
+    const isSelf = !code || normCode(code) === normCode(state.s.code);
+    TermSession.setCode(code, isSelf);
+    state.view = 'terminal';
+    show('terminal');
+    $('#termHist').innerHTML = '';
+    await TermSession.shells();
+    await TermSession.open(d.name || fmtCode(code), isSelf);
+  };
+  $('#tmBack').onclick = async ()=>{
+    await TermSession.close(true);
+    show(state.dev ? 'device' : 'devices');
+  };
+  $('#tmStop').onclick = async ()=>{
+    await TermSession.close();
+    show(state.dev ? 'device' : 'devices');
+  };
+  $('#tmRestart').onclick = ()=> TermSession.restart();
+  $('#tmFontUp').onclick = ()=> TermSession.setFont(TermSession.getFont() + 1);
+  $('#tmFontDown').onclick = ()=> TermSession.setFont(TermSession.getFont() - 1);
+  $('#termScroll').addEventListener('keydown', (e)=>{
+    if(!TermSession.alive) return;
+    const seq = Term.key(e);
+    if(!seq) return;
+    e.preventDefault();
+    TermSession.send(seq);
+  });
+  $('#termScroll').addEventListener('paste', (e)=>{
+    const t = (e.clipboardData || window.clipboardData || {}).getData ? (e.clipboardData || window.clipboardData).getData('text') : '';
+    if(t){ e.preventDefault(); TermSession.send(t); }
+  });
+  $('#termScroll').addEventListener('wheel', (e)=>{
+    if(!e.ctrlKey) return;
+    e.preventDefault();
+    TermSession.setFont(TermSession.getFont() + (e.deltaY < 0 ? 1 : -1));
+  }, {passive:false});
+  window.addEventListener('resize', ()=>{
+    if($('#wsTerm').hidden) return;
+    if(termResizeT) clearTimeout(termResizeT);
+    termResizeT = setTimeout(()=> TermSession.calibrate(), 220);
+  });
 
   /* =================== 设置 =================== */
   /* 外观：auto 跟随系统；dark / light 强制，只存本机 */

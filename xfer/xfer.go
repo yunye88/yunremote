@@ -34,6 +34,7 @@ const (
 	CmdList  byte = 0x13
 	CmdGet   byte = 0x14
 	CmdPut   byte = 0x15
+	CmdMkdir byte = 0x18
 
 	statusOK   byte = 0
 	statusDeny byte = 1
@@ -78,6 +79,9 @@ func Handle(cmd byte, st io.ReadWriteCloser, roots []string, log func(string, ..
 		return true
 	case CmdPut:
 		go servePut(st, roots, log)
+		return true
+	case CmdMkdir:
+		go serveMkdir(st, roots, log)
 		return true
 	}
 	return false
@@ -314,6 +318,37 @@ func servePut(st io.ReadWriteCloser, roots []string, log func(string, ...any)) {
 
 // ---- 主控端 ----
 
+// serveMkdir 被控端：建目录（整目录传输时先建再传文件）。
+func serveMkdir(st io.ReadWriteCloser, roots []string, log func(string, ...any)) {
+	defer st.Close()
+	br := bufio.NewReaderSize(st, 64<<10)
+	req, err := readReq(br)
+	if err != nil {
+		_, _ = st.Write([]byte{statusErr})
+		writeMsg(st, "请求格式错误")
+		return
+	}
+	target, err := Resolve(roots, req.Path)
+	if err != nil {
+		_, _ = st.Write([]byte{statusDeny})
+		writeMsg(st, err.Error())
+		return
+	}
+	if err := Writable(roots, target); err != nil {
+		_, _ = st.Write([]byte{statusDeny})
+		writeMsg(st, err.Error())
+		return
+	}
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		_, _ = st.Write([]byte{statusErr})
+		writeMsg(st, "建目录失败："+err.Error())
+		return
+	}
+	_, _ = st.Write([]byte{statusOK})
+	writeMsg(st, target)
+	logf(log, "文件：建目录 %s", target)
+}
+
 func open(ctx context.Context, tun *channel.Tunnel, cmd byte, req Req) (io.ReadWriteCloser, error) {
 	st, err := tun.OpenStream(ctx)
 	if err != nil {
@@ -391,6 +426,23 @@ func Put(ctx context.Context, tun *channel.Tunnel, dir, name string, size int64,
 	}
 	if res[0] != statusOK {
 		return fmt.Errorf("%s", orDefault(readMsg(st), "对端写入失败"))
+	}
+	return nil
+}
+
+// Mkdir 主控端：在对端建一个目录（已经存在也算成功）。
+func Mkdir(ctx context.Context, tun *channel.Tunnel, path string) error {
+	st, err := open(ctx, tun, CmdMkdir, Req{Path: path})
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	var b [1]byte
+	if _, err := io.ReadFull(st, b[:]); err != nil {
+		return fmt.Errorf("读应答失败: %w", err)
+	}
+	if b[0] != statusOK {
+		return fmt.Errorf("%s", orDefault(readMsg(st), "对端不允许建这个目录"))
 	}
 	return nil
 }

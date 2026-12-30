@@ -46,7 +46,7 @@ func (a *App) registerXfer(mux *http.ServeMux) {
 		path := r.URL.Query().Get("path")
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
-		tun, err := a.tun(ctx)
+		tun, _, err := a.tunFor(ctx, r.URL.Query().Get("code"))
 		if err != nil {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
 			return
@@ -68,7 +68,7 @@ func (a *App) registerXfer(mux *http.ServeMux) {
 		}
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		tun, err := a.tun(ctx)
+		tun, _, err := a.tunFor(ctx, r.URL.Query().Get("code"))
 		if err != nil {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
 			return
@@ -101,7 +101,7 @@ func (a *App) registerXfer(mux *http.ServeMux) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 		defer cancel()
-		tun, err := a.tun(ctx)
+		tun, _, err := a.tunFor(ctx, r.URL.Query().Get("code"))
 		if err != nil {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
 			return
@@ -140,5 +140,25 @@ func (a *App) registerXfer(mux *http.ServeMux) {
 		a.logf("文件：已上传 %s（%.1f MB）到 %s", name, float64(size)/1048576, dir)
 		a.addRecord("文件", "上传", name, "成功", fmt.Sprintf("%.1f MB → %s", float64(size)/1048576, dir))
 		writeJSON(w, 200, map[string]any{"ok": true, "size": size})
+	})
+
+	mux.HandleFunc("POST /api/xfer/mkdir", func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Query().Get("path")
+		if path == "" {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "缺少 path"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		tun, _, err := a.tunFor(ctx, r.URL.Query().Get("code"))
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
+			return
+		}
+		if err := xfer.Mkdir(ctx, tun, path); err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "path": path})
 	})
 }

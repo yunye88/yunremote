@@ -14,7 +14,7 @@ import (
 )
 
 // Version 当前版本，发版时改这里与 VERSION。
-const Version = "5.1.0"
+const Version = "5.2.0"
 
 // Forward 一条端口转发：本机 listen → 对方内网 target。
 type Forward struct {
@@ -52,6 +52,7 @@ type Config struct {
 	// 文件与剪贴板（本机被对方操作时允许的范围）
 	XferOn    bool     `json:"xfer_on"`              // 允许对方浏览/下载/上传文件
 	ClipOn    bool     `json:"clip_on"`              // 允许对方读写本机剪贴板
+	TermOn    bool     `json:"term_on"`              // 5.2：允许对方在本机开终端（命令行）
 	XferRoots []string `json:"xfer_roots,omitempty"` // 允许访问的根目录，空则用默认（用户目录 + 各数据盘）
 
 	// 连线码直连（不经过会合服务器，两边人工交换连码）
@@ -73,6 +74,10 @@ type Config struct {
 	// 不带 omitempty：关掉之后必须留在文件里，否则下次启动又被默认值改回「开」。
 	MeshOn  bool   `json:"mesh_on"`            // 本机是否以核心模块身份入网
 	MeshVIP string `json:"mesh_vip,omitempty"` // 账号服务分配的虚拟 IP（缓存，便于界面显示）
+
+	// 5.2：设备分组（识别码 → 组名）。分组用来做「多设备一屏预览」和「一次发一批机器」，
+	// 只存在本机，不上传账号服务。
+	Groups map[string]string `json:"groups,omitempty"`
 }
 
 // DialCode 主控端要连的识别码：填了「对方识别码」就按它连，没填就连自己（自测/单机待命）。
@@ -107,12 +112,15 @@ func Default() Config {
 		RdQuality: 55,
 		XferOn:    true,
 		ClipOn:    true,
+		TermOn:    true,
 		LinkListen: ":43100",
 		DeviceName: hostName(),
 		AccountURL: "http://192.168.0.21:8090",
 		// 5.0 默认入网：装上组网服务后建 TUN 不需要管理员，默认开着才是「装上就能用」。
 		// 配置里已有 mesh_on 字段时以文件为准（关过的不会被改回来）。
 		MeshOn: true,
+		// 5.2：默认开机自启。被控机器重启后没人帮你点开图标，这条不开等于远控失效。
+		AutoStart: true,
 		Forwards: []Forward{
 			{Listen: "127.0.0.1:15666", Target: "192.168.0.21:5666", Enabled: false, Label: "飞牛面板"},
 		},

@@ -68,6 +68,15 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// 开机自启项以配置为准：配置开着但注册表丢了（重装/清理工具删了），这里补回来
+	if cfg, err := core.Load(); err == nil && cfg.AutoStart {
+		if !autoStartRegistered() {
+			if err := applyAutoStart(true); err == nil {
+				app.logf("开机自启：注册表里没有这一项，已补上")
+			}
+		}
+	}
+
 	app.Start(ctx)
 
 	srv := &http.Server{Handler: app.Routes(), ReadHeaderTimeout: 10 * time.Second}

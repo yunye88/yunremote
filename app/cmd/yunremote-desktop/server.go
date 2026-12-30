@@ -38,6 +38,12 @@ type App struct {
 	net         *netCore   // 5.0：核心模块（组网），承载远控与数据传输
 	startAt     time.Time // 4.0：进程启动时刻，「后台服务」里显示运行时长
 	lastErr     string    // 4.0：最近一次失败原因，设置页直接给人看
+
+	// 5.2：远程终端会话 + 按识别码各存一条通道（多设备预览/批量操作要用）
+	termMu  sync.Mutex
+	terms   map[string]*termSession
+	peerMu  sync.Mutex
+	peerCli map[string]*core.Client
 }
 
 func NewApp() *App {
@@ -49,7 +55,8 @@ func NewApp() *App {
 	if derr != nil {
 		fmt.Println("身份初始化失败：", derr)
 	}
-	a := &App{cfg: cfg, dev: dev, localHub: newLocalHub(), link: newLinkMgr(), startAt: time.Now()}
+	a := &App{cfg: cfg, dev: dev, localHub: newLocalHub(), link: newLinkMgr(), startAt: time.Now(),
+		terms: map[string]*termSession{}, peerCli: map[string]*core.Client{}}
 	a.client = core.NewClient(cfg.Hub, cfg.Token, cfg.DialCode(dev.Code), a.logf)
 	a.net = newNetCore(a.logf)
 	a.client.SetMeshRunning(a.net.Running)
@@ -304,6 +311,15 @@ func (a *App) Routes() http.Handler {
 		if !sameJSON(prev.Forwards, in.Forwards) {
 			a.applyForwards(ctx, in)
 		}
+		if prev.AutoStart != in.AutoStart {
+			if err := applyAutoStart(in.AutoStart); err != nil {
+				a.logf("开机自启设置失败：%v", err)
+			} else if in.AutoStart {
+				a.logf("开机自启：已写入（登录后自动进托盘）")
+			} else {
+				a.logf("开机自启：已取消")
+			}
+		}
 		a.logf("设置已保存")
 		a.writeState(w)
 	})
@@ -420,8 +436,11 @@ func (a *App) Routes() http.Handler {
 
 	a.registerRD(mux)
 	a.registerMedia(mux) // 5.1：高清画面（H.265/H.264/AV1 硬编）
+	a.registerTerm(mux)  // 5.2：远程终端（ConPTY，拿不到就降级管道）
 	a.registerAccount(mux)
 	a.registerXfer(mux)
+	a.registerLocalFiles(mux) // 5.2：文件页左半（本机盘）+ 双栏直传
+	a.registerMulti(mux)      // 5.2：多设备预览/分组/分组输入/批量分发
 	a.registerClip(mux)
 	a.registerLink(mux)
 	a.registerLocalHub(mux)

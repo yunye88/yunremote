@@ -264,6 +264,30 @@ public class DeviceActivity extends Activity {
             }
         });
         card.addView(view, vlp);
+
+        LinearLayout extra = Ui.row(this);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        elp.topMargin = Ui.dp(this, 10);
+        TextView term = Ui.ghostButton(this, "远程终端");
+        term.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                TerminalActivity.open(DeviceActivity.this, dev.host, dev.port, dev.code, dev.name);
+            }
+        });
+        extra.addView(term, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView files = Ui.ghostButton(this, "远程文件");
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        flp.leftMargin = Ui.dp(this, 10);
+        files.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                FileActivity.open(DeviceActivity.this, dev.host, dev.port, dev.code, dev.name);
+            }
+        });
+        extra.addView(files, flp);
+        card.addView(extra, elp);
         return card;
     }
 

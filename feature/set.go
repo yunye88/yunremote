@@ -22,6 +22,7 @@ type Config struct {
 	RdInput   bool     // 允许对方操作鼠标键盘
 	XferOn    bool     // 允许对方浏览/下载/上传文件
 	ClipOn    bool     // 允许对方读写本机剪贴板
+	TermOn    bool     // 允许对方在本机开终端（5.2）
 	XferRoots []string // 允许访问的根目录，空则用默认
 	Log       func(string, ...any)
 }
@@ -40,6 +41,7 @@ func Mount(cfg Config) *Set {
 	b := bus.New()
 	s := &Set{cfg: cfg, bus: b}
 	mountRemote(b, cfg)
+	mountTerminal(b, cfg)
 	mountFiles(b, cfg)
 	mountClipboard(b, cfg)
 	return s

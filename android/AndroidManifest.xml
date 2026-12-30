@@ -51,6 +51,19 @@
             android:theme="@style/AppTheme" />
 
         <activity
+            android:name=".TerminalActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/AppTheme" />
+
+        <activity
+            android:name=".MultiActivity"
+            android:theme="@style/AppTheme" />
+
+        <activity
+            android:name=".FileActivity"
+            android:theme="@style/AppTheme" />
+
+        <activity
             android:name=".AccountActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@style/AppTheme" />

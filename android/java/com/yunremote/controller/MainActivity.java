@@ -241,8 +241,8 @@ public class MainActivity extends Activity {
         View topLine = new View(this);
         topLine.setBackgroundColor(Ui.line(dark));
 
-        String[] names = new String[]{"设备", "设置"};
-        String[] glyphs = new String[]{"▤", "⚙"};
+        String[] names = new String[]{"设备", "多设备", "设置"};
+        String[] glyphs = new String[]{"▤", "▦", "⚙"};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             LinearLayout item = Ui.column(this);
@@ -265,7 +265,8 @@ public class MainActivity extends Activity {
                     Ui.round(0, Ui.dp(this, 14), 0, 0)));
             item.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    if (idx == 1) startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+                    if (idx == 1) startActivity(new Intent(MainActivity.this, MultiActivity.class));
+                    else if (idx == 2) startActivity(new Intent(MainActivity.this, SettingsActivity.class));
                 }
             });
             bar.addView(item, new LinearLayout.LayoutParams(0,

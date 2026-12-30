@@ -12,6 +12,7 @@ require (
 	yunremote/identity v0.0.0
 	yunremote/media v0.0.0
 	yunremote/rd v0.0.0
+	yunremote/terminal v0.0.0
 	yunremote/xfer v0.0.0
 )
 
@@ -30,5 +31,6 @@ replace (
 	yunremote/identity => ../identity
 	yunremote/media => ../media
 	yunremote/rd => ../rd
+	yunremote/terminal => ../terminal
 	yunremote/xfer => ../xfer
 )

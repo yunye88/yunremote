@@ -186,6 +186,7 @@ func (s *Server) extra() gateway.Extra {
 		RdInput:   cfg.RdInput,
 		XferOn:    cfg.XferOn,
 		ClipOn:    cfg.ClipOn,
+		TermOn:    cfg.TermOn,
 		XferRoots: cfg.XferRoots,
 		Log:       s.log,
 	})
