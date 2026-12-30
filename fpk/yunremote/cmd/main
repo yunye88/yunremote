@@ -18,7 +18,7 @@ HUB_PORT="${YUNREMOTE_PORT:-8088}"
 # 账号服务：桌面端/手机端登录、绑设备、拿授权都走它。它挂了不影响已能连的远控。
 ACCOUNT_PORT="${YUNREMOTE_ACCOUNT_PORT:-8090}"
 # 节点角色：master=数据本机；member=只转给主节点（安装包生成时写死默认值）
-ACCOUNT_MODE="${YUNREMOTE_ACCOUNT_MODE:-master}"
+ACCOUNT_MODE="${YUNREMOTE_ACCOUNT_MODE:-member}"
 ACCOUNT_PID="${VAR}/account.pid"
 ACCOUNT_DB="${VAR}/data/account.db"
 ADMIN_TXT="${VAR}/account-admin.txt"
