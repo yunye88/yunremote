@@ -926,7 +926,18 @@
         <button class="btn sm" data-key="tab">Tab</button>
         <button class="btn sm" data-key="win">Win</button>
         <button class="btn sm" id="rdType">发送一段文字</button>
+        <button class="btn sm" id="rdClip">剪贴板</button>
       </div>
+      <div id="rdClipBar" hidden style="display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-top:1px solid rgba(127,215,255,.14);background:#10151d">
+        <textarea id="rdClipText" rows="2" placeholder="在这里粘贴要发到对端的文字；也可以点「取回对端」，把对方剪贴板拉过来"
+          style="flex:1;min-height:52px;resize:vertical;background:#0d1015;color:#e6eaf2;border:1px solid rgba(127,215,255,.18);border-radius:10px;padding:8px 10px;font:inherit;font-size:12.5px"></textarea>
+        <div style="display:flex;flex-direction:column;gap:6px;min-width:104px">
+          <button class="btn sm" id="rdClipSend">发到对端</button>
+          <button class="btn sm" id="rdClipGet">取回对端</button>
+          <button class="btn sm" id="rdClipCopy">复制到本机</button>
+        </div>
+      </div>
+      <div class="muted" id="rdClipNote" style="font-size:11.5px;padding:0 12px 8px"></div>
     </div>
   </div>
 
@@ -1733,6 +1744,34 @@
       $('#rdImg').style.display='none'; $('#rdImg').removeAttribute('src');
     }
   }
+  // 剪贴板：本机 ↔ 对端一段纯文本（后端 /api/clip/read|write）。浏览器读不到系统剪贴板，
+  // 所以「本机」这一头靠用户粘贴，取回来之后由用户点「复制到本机」。
+  (function(){
+    const bar = $('#rdClipBar'), ta = $('#rdClipText'), note = $('#rdClipNote');
+    if(!bar || !ta) return;
+    const devCode = ()=> (state.dev && state.dev.device_code) ? state.dev.device_code : '';
+    const q = ()=> '?code=' + encodeURIComponent(devCode());
+    $('#rdClip').onclick = ()=>{ bar.hidden = !bar.hidden; if(!bar.hidden) ta.focus(); };
+    $('#rdClipSend').onclick = async ()=>{
+      const t = ta.value;
+      if(!t.trim()){ note.textContent = '先粘贴或输入要发过去的文字'; return; }
+      note.textContent = '正在写入对端…';
+      const r = await post('/api/clip/write' + q(), {text: t});
+      note.textContent = r.ok ? ('已写入对端（' + t.length + ' 字）') : ('写入失败：' + (r.error || '对端没回应'));
+    };
+    $('#rdClipGet').onclick = async ()=>{
+      note.textContent = '正在读对端剪贴板…';
+      const r = await post('/api/clip/read' + q(), {});
+      if(!r.ok){ note.textContent = '读取失败：' + (r.error || '对端没回应'); return; }
+      ta.value = r.text || '';
+      note.textContent = r.text ? ('已取回 ' + r.text.length + ' 字，点「复制到本机」放进剪贴板') : '对端剪贴板是空的';
+    };
+    $('#rdClipCopy').onclick = async ()=>{
+      try { await navigator.clipboard.writeText(ta.value); note.textContent = '已复制到本机剪贴板'; }
+      catch(e){ note.textContent = '浏览器不让写剪贴板，已帮你在上面选中，请手动复制'; ta.select(); }
+    };
+  })();
+
   $('#rdStop').onclick = ()=>{
     if(viewerOn){
       stopHD(); stopViewer();

@@ -51,6 +51,10 @@ func (a *App) registerXfer(mux *http.ServeMux) {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
 			return
 		}
+		if tun == nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "这个接口要对端：先选一台设备（本机内容走本机文件页）"})
+			return
+		}
 		resp, err := xfer.List(ctx, tun, path)
 		if err != nil {
 			a.dropTun()
@@ -71,6 +75,10 @@ func (a *App) registerXfer(mux *http.ServeMux) {
 		tun, _, err := a.tunFor(ctx, r.URL.Query().Get("code"))
 		if err != nil {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
+			return
+		}
+		if tun == nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "这个接口要对端：先选一台设备（本机内容走本机文件页）"})
 			return
 		}
 		rc, size, err := xfer.Open(ctx, tun, path)
@@ -104,6 +112,10 @@ func (a *App) registerXfer(mux *http.ServeMux) {
 		tun, _, err := a.tunFor(ctx, r.URL.Query().Get("code"))
 		if err != nil {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
+			return
+		}
+		if tun == nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "这个接口要对端：先选一台设备（本机内容走本机文件页）"})
 			return
 		}
 		var body io.Reader = r.Body
@@ -153,6 +165,10 @@ func (a *App) registerXfer(mux *http.ServeMux) {
 		tun, _, err := a.tunFor(ctx, r.URL.Query().Get("code"))
 		if err != nil {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
+			return
+		}
+		if tun == nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "这个接口要对端：先选一台设备（本机内容走本机文件页）"})
 			return
 		}
 		if err := xfer.Mkdir(ctx, tun, path); err != nil {

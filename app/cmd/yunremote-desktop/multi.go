@@ -45,6 +45,10 @@ func (a *App) registerMulti(mux *http.ServeMux) {
 			http.Error(w, "通道没通："+err.Error(), 200)
 			return
 		}
+		if tun == nil {
+			http.Error(w, "抓图要对端：先选一台设备", 200)
+			return
+		}
 		h := rd.Hello{Width: wd, Quality: ql, FPS: 1, Adapt: true}
 		rc, err := rd.OpenScreen(ctx, tun, h)
 		if err != nil {
@@ -185,6 +189,11 @@ func (a *App) registerMulti(mux *http.ServeMux) {
 				out = append(out, res{Code: code, Err: "通道没通：" + err.Error()})
 				continue
 			}
+			if tun == nil {
+				cancel()
+				out = append(out, res{Code: code, Err: "这台是本机，跳过"})
+				continue
+			}
 			files, bytes, perr := a.pushPath(ctx, tun, in.Src, in.Dir)
 			cancel()
 			if perr != nil {
@@ -206,6 +215,9 @@ func (a *App) broadcastKey(ctx context.Context, code, text string, enter bool) e
 	tun, _, err := a.tunFor(cctx, code)
 	if err != nil {
 		return fmt.Errorf("通道没通：%w", err)
+	}
+	if tun == nil {
+		return fmt.Errorf("这台是本机，跳过")
 	}
 	ic, err := rd.OpenInput(cctx, tun)
 	if err != nil {

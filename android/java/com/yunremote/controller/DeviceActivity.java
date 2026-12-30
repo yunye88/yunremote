@@ -287,6 +287,16 @@ public class DeviceActivity extends Activity {
             }
         });
         extra.addView(files, flp);
+        TextView clip = Ui.ghostButton(this, "剪贴板");
+        LinearLayout.LayoutParams clipLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        clipLp.leftMargin = Ui.dp(this, 10);
+        clip.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                showClip();
+            }
+        });
+        extra.addView(clip, clipLp);
         card.addView(extra, elp);
         return card;
     }
@@ -353,6 +363,162 @@ public class DeviceActivity extends Activity {
             card.addView(row, rlp);
         }
         logBox.addView(card);
+    }
+
+    // ---------------- 剪贴板 ----------------
+
+    /** 剪贴板：本机 ↔ 对端一段纯文本，后端是 /api/clip/read|write。 */
+    private void showClip() {
+        final android.app.Dialog dlg = new android.app.Dialog(this);
+        LinearLayout box = Ui.column(this);
+        box.setBackground(Ui.round(Ui.card(dark), Ui.dp(this, 20), Ui.line(dark), 1));
+        int p = Ui.dp(this, 18);
+        box.setPadding(p, p, p, p);
+        box.addView(Ui.label(this, "剪贴板", 17f, Ui.text(dark), true));
+        TextView tip = Ui.label(this, "「发送」把手机剪贴板里的文字写进电脑；「取回」把电脑剪贴板拉到手机上。一行一段，超过 1 MB 请走「远程文件」。",
+                11.5f, Ui.sub(dark), false);
+        tip.setLineSpacing(Ui.dp(this, 3), 1f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = Ui.dp(this, 6);
+        box.addView(tip, tlp);
+
+        final TextView status = Ui.label(this, "", 11.5f, Ui.sub(dark), false);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 10);
+        box.addView(status, slp);
+
+        TextView send = Ui.primaryButton(this, "发送手机剪贴板到电脑");
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = Ui.dp(this, 12);
+        send.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String t = readClip();
+                if (t == null || t.trim().length() == 0) {
+                    status.setText("手机剪贴板里没有文字");
+                    return;
+                }
+                status.setText("正在写入电脑…");
+                String err = clipPost("write", t);
+                status.setText(err == null ? ("已写到电脑（" + t.length() + " 字）") : ("失败：" + err));
+            }
+        });
+        box.addView(send, blp);
+
+        TextView get = Ui.ghostButton(this, "取回电脑剪贴板到手机");
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.topMargin = Ui.dp(this, 10);
+        get.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                status.setText("正在读电脑剪贴板…");
+                final String text = clipRead();
+                if (text == null) {
+                    status.setText("读取失败：电脑端没回应");
+                    return;
+                }
+                writeClip(text);
+                status.setText(text.length() == 0 ? "电脑剪贴板是空的" : ("已放进手机剪贴板（" + text.length() + " 字）"));
+            }
+        });
+        box.addView(get, glp);
+
+        TextView close = Ui.ghostButton(this, "关闭");
+        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp2.topMargin = Ui.dp(this, 10);
+        close.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        box.addView(close, clp2);
+
+        dlg.setContentView(box);
+        dlg.show();
+    }
+
+    private String readClip() {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return null;
+            android.content.ClipData cd = cm.getPrimaryClip();
+            if (cd == null || cd.getItemCount() == 0) return null;
+            CharSequence cs = cd.getItemAt(0).coerceToText(this);
+            return cs == null ? null : cs.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void writeClip(String text) {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("雲远程", text));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 走电脑端的 /api/clip/*；返回 null 表示成功，否则是错误说明。 */
+    private String clipPost(String op, String text) {
+        java.net.HttpURLConnection c = null;
+        try {
+            String u = "http://" + dev.host + ":" + dev.port + "/api/clip/" + op
+                    + "?code=" + java.net.URLEncoder.encode(dev.code == null ? "" : dev.code, "UTF-8");
+            c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(15000);
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            org.json.JSONObject body = new org.json.JSONObject();
+            if (text != null) body.put("text", text);
+            java.io.OutputStream os = c.getOutputStream();
+            os.write(body.toString().getBytes("UTF-8"));
+            os.close();
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[4096];
+            int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            in.close();
+            org.json.JSONObject o = new org.json.JSONObject(new String(bo.toByteArray(), "UTF-8"));
+            return o.optBoolean("ok", false) ? null : o.optString("error", "对端没回应");
+        } catch (Exception e) {
+            return Net.human("http://" + dev.host + ":" + dev.port, e);
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private String clipRead() {
+        java.net.HttpURLConnection c = null;
+        try {
+            String u = "http://" + dev.host + ":" + dev.port + "/api/clip/read"
+                    + "?code=" + java.net.URLEncoder.encode(dev.code == null ? "" : dev.code, "UTF-8");
+            c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(15000);
+            c.setDoOutput(true);
+            c.getOutputStream().close();
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[4096];
+            int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            in.close();
+            org.json.JSONObject o = new org.json.JSONObject(new String(bo.toByteArray(), "UTF-8"));
+            return o.optBoolean("ok", false) ? o.optString("text", "") : null;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     private void startRemote(boolean input) {

@@ -19,9 +19,13 @@ func (a *App) registerClip(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/clip/read", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		tun, err := a.tun(ctx)
+		tun, _, err := a.tunFor(ctx, r.URL.Query().Get("code"))
 		if err != nil {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
+			return
+		}
+		if tun == nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "剪贴板要选一台对端设备（本机的剪贴板直接 Ctrl+V 就行）"})
 			return
 		}
 		text, err := clip.Get(ctx, tun)
@@ -49,9 +53,13 @@ func (a *App) registerClip(mux *http.ServeMux) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		tun, err := a.tun(ctx)
+		tun, _, err := a.tunFor(ctx, r.URL.Query().Get("code"))
 		if err != nil {
 			writeJSON(w, 200, map[string]any{"ok": false, "error": "通道没通：" + err.Error()})
+			return
+		}
+		if tun == nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "剪贴板要选一台对端设备（本机的剪贴板直接 Ctrl+V 就行）"})
 			return
 		}
 		if err := clip.Set(ctx, tun, in.Text); err != nil {
