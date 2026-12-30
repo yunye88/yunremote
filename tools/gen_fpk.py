@@ -560,7 +560,30 @@ with open(os.path.join(ui_dir, "config"), "w", encoding="utf-8", newline="\n") a
     json.dump(ui_config, f, ensure_ascii=False, indent=2)
 print("ui entry ok")
 
-# ---------------- 本地自查用 tar.gz（与 fpk 同构） ----------------
+# ---------------- app.tgz：飞牛应用包的真实载荷 ----------------
+# 规范：fpk（tar.gz）根目录只放 manifest / config / cmd / ICON*.PNG 与 app.tgz，
+# app 目录本身不能直接进包，否则应用中心报「解压 app.tgz 失败」。
+# app.tgz 内部以 bin/、ui/ 为根，不带 app/ 前缀。
+app_src = os.path.join(SRC, "app")
+app_tgz = os.path.join(SRC, "app.tgz")
+if os.path.exists(app_tgz):
+    os.remove(app_tgz)
+with tarfile.open(app_tgz, "w:gz") as tf:
+    for base, dirs, files in os.walk(app_src):
+        dirs.sort()
+        for name in sorted(files):
+            full = os.path.join(base, name)
+            rel = os.path.relpath(full, app_src).replace("\\", "/")
+            ti = tf.gettarinfo(full, arcname=rel)
+            ti.uid = ti.gid = 0
+            ti.uname = ti.gname = "root"
+            # bin/ 下的二进制与脚本必须带执行位，否则装好后起不来（install_callback 也会补一次）
+            ti.mode = 0o755 if (rel.startswith("bin/") or rel.endswith(".sh")) else 0o644
+            with open(full, "rb") as f:
+                tf.addfile(ti, f)
+print("app.tgz", os.path.getsize(app_tgz) // 1024, "KB")
+
+# ---------------- fpk 本体（与官方同构的 tar.gz） ----------------
 # 主节点版不进版本库、不发 GitHub，落在 dist-private/
 dist = os.path.join(ROOT, "dist-private" if EDITION == "master" else "dist")
 os.makedirs(dist, exist_ok=True)
@@ -568,6 +591,9 @@ tar_path = os.path.join(dist, "yunremote-%s.fpk" % VER)
 with tarfile.open(tar_path, "w:gz") as tf:
     for base, dirs, files in os.walk(SRC):
         dirs.sort()
+        # app 目录已封进 app.tgz，包里不要再出现它的成员
+        if os.path.normpath(base) == os.path.normpath(SRC) and "app" in dirs:
+            dirs.remove("app")
         for name in sorted(files):
             full = os.path.join(base, name)
             rel = os.path.relpath(full, SRC).replace("\\", "/")
@@ -576,4 +602,11 @@ with tarfile.open(tar_path, "w:gz") as tf:
             ti.uname = ti.gname = "root"
             with open(full, "rb") as f:
                 tf.addfile(ti, f)
-print("fpk(tar.gz):", tar_path, os.path.getsize(tar_path) // 1024, "KB", "edition=" + EDITION)
+
+# 自检：包内必须有 app.tgz，且不能再有松散 app/ 成员
+with tarfile.open(tar_path) as tf:
+    names = tf.getnames()
+assert "app.tgz" in names, "fpk 里没有 app.tgz"
+assert not [n for n in names if n.startswith("app/")], "fpk 里混入了 app/ 目录成员"
+print("fpk(tar.gz):", tar_path, os.path.getsize(tar_path) // 1024, "KB",
+      "edition=" + EDITION, "members=" + str(len(names)))
