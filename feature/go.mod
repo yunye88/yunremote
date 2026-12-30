@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	yunremote/clip v0.0.0
 	yunremote/core v0.0.0
+	yunremote/media v0.0.0
 	yunremote/rd v0.0.0
 	yunremote/xfer v0.0.0
 )
@@ -20,6 +21,7 @@ require (
 replace (
 	yunremote/channel => ../channel
 	yunremote/clip => ../clip
+	yunremote/media => ../media
 	yunremote/core => ../core
 	yunremote/rd => ../rd
 	yunremote/xfer => ../xfer

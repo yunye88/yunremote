@@ -100,3 +100,6 @@ android/lib/
 /dist-private/
 # 桌面端组网内核必须随源码走，否则克隆下来构建出的安装包缺内核（*exe 规则会吞掉它）
 !vendor/easytier/easytier-core.exe
+
+# 高清画面的 ffmpeg（约 150 MB，构建前用 tools/fetch_ffmpeg.py 现取）
+vendor/ffmpeg/

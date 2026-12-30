@@ -419,6 +419,7 @@ func (a *App) Routes() http.Handler {
 	}))
 
 	a.registerRD(mux)
+	a.registerMedia(mux) // 5.1：高清画面（H.265/H.264/AV1 硬编）
 	a.registerAccount(mux)
 	a.registerXfer(mux)
 	a.registerClip(mux)

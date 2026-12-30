@@ -160,6 +160,20 @@ def main() -> int:
                 print(f"[desktop:core] {name} -> dist ({src.stat().st_size / 1048576:.2f} MB)")
             else:
                 print(f"[desktop:core] 缺少 vendor/easytier/{name}，桌面端无法入网（仍可走中继）")
+
+        # 5.1 高清画面：被控端靠 ffmpeg 把屏幕交给显卡编码，安装包要带上它。
+        # 仓库里不放这个 150 MB 的二进制，构建前跑一次 python tools/fetch_ffmpeg.py。
+        ff = ROOT / "vendor" / "ffmpeg"
+        if (ff / "ffmpeg.exe").exists():
+            dst = DIST / "ffmpeg"
+            if dst.exists():
+                shutil.rmtree(dst)
+            shutil.copytree(ff, dst)
+            total = sum(f.stat().st_size for f in dst.iterdir() if f.is_file())
+            print(f"[desktop:media] ffmpeg -> dist/ffmpeg ({total / 1048576:.0f} MB)")
+        else:
+            print("[desktop:media] 缺少 vendor/ffmpeg，高清画面不可用（兼容画面照旧）；"
+                  "先跑 python tools/fetch_ffmpeg.py")
     return 0
 
 

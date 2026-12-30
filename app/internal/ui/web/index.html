@@ -800,21 +800,48 @@
       <span class="muted" id="rdSub">—</span>
       <div class="grow"></div>
       <select id="rdMon"><option value="0">主屏</option></select>
+      <select id="rdMode" title="高清走 H.265/H.264 硬编，兼容走 JPEG">
+        <option value="hd" selected>高清</option>
+        <option value="mj">兼容</option>
+      </select>
+      <select id="rdCodec" title="编码器">
+        <option value="auto" selected>自动</option>
+        <option value="h265">H.265</option>
+        <option value="h264">H.264</option>
+        <option value="av1">AV1</option>
+      </select>
       <select id="rdW">
         <option value="1280">1280 宽</option>
         <option value="1600">1600 宽</option>
         <option value="1920" selected>1920 宽</option>
+        <option value="2560">2560 宽</option>
+        <option value="0">原始分辨率</option>
       </select>
       <select id="rdFps">
         <option value="8">8 帧</option>
-        <option value="15" selected>15 帧</option>
+        <option value="15">15 帧</option>
         <option value="24">24 帧</option>
+        <option value="30">30 帧</option>
+        <option value="60" selected>60 帧</option>
+        <option value="90">90 帧</option>
+        <option value="120">120 帧</option>
+        <option value="144">144 帧</option>
       </select>
       <select id="rdQ">
         <option value="60">清晰优先</option>
         <option value="75" selected>均衡</option>
         <option value="88">省流量</option>
       </select>
+      <select id="rdBitrate" title="高清码率">
+        <option value="3000">3 Mbps</option>
+        <option value="6000">6 Mbps</option>
+        <option value="8000" selected>8 Mbps</option>
+        <option value="15000">15 Mbps</option>
+        <option value="25000">25 Mbps</option>
+      </select>
+      <label class="muted" style="font-size:12px;display:flex;align-items:center;gap:4px">
+        <input type="checkbox" id="rdAudio"> 声音
+      </label>
       <button class="btn sm" id="rdStop">停止画面</button>
       <span class="muted" id="rdNote" style="font-size:11.5px"></span>
     </header>
@@ -822,6 +849,7 @@
       <div class="stage" id="rdStage">
         <div class="ph" id="rdPh">正在连对方桌面…</div>
         <img id="rdImg" alt="">
+        <video id="rdVideo" muted playsinline style="display:none;max-width:100%;max-height:100%;object-fit:contain"></video>
       </div>
       <div class="keys" id="rdKeys" hidden>
         <button class="btn sm" data-key="ctrl+alt+del">Ctrl+Alt+Del</button>
@@ -1351,6 +1379,140 @@
     show('remote');
     $('#rdPh').textContent = '正在连对方桌面…'; $('#rdPh').hidden = false;
     $('#rdImg').style.display = 'none';
+    $('#rdVideo').style.display = 'none';
+    startByMode();
+  }
+
+  /* ---------------- 高清画面（H.265 / H.264 / AV1 硬编 + MSE 播放） ----------------
+     编码在被控端的显卡里做：ffmpeg 抓屏 → nvenc/qsv/amf 编码 → fMP4 分片 → 浏览器当普通视频播。
+     浏览器解不了的编码不勉强：先按 MediaSource.isTypeSupported 过滤，全不支持就回落到 JPEG。 */
+  let hd = null; // { v, ms, sb, reader, url, stop }
+
+  function acceptList(){
+    const cands = [
+      ['h265', 'video/mp4; codecs="hvc1.1.6.L123.B0"'],
+      ['h264', 'video/mp4; codecs="avc1.640028"'],
+      ['av1',  'video/mp4; codecs="av01.0.08M.08"'],
+    ];
+    if(!window.MediaSource) return 'h264';
+    const ok = cands.filter(c=> { try{ return MediaSource.isTypeSupported(c[1]); }catch(e){ return false; } }).map(c=> c[0]);
+    return ok.length ? ok.join(',') : 'h264';
+  }
+
+  function startByMode(){
+    if(($('#rdMode').value || 'hd') === 'hd') startHD();
+    else startViewer();
+  }
+
+  async function startHD(){
+    stopHD(); stopViewer();
+    if(!state.dev) return;
+    viewerOn = true;
+    const self = state.dev.device_code === (state.myCode || state.s.code);
+    const p = new URLSearchParams({
+      code: self ? 'self' : state.dev.device_code,
+      accept: acceptList(),
+      codec: $('#rdCodec').value || 'auto',
+      fps: $('#rdFps').value || '60',
+      bitrate: $('#rdBitrate').value || '8000',
+      maxw: $('#rdW').value || '0',
+      mon: $('#rdMon').value || '0',
+      audio: $('#rdAudio').checked ? '1' : '0',
+    });
+    $('#rdPh').textContent = '正在协商高清编码…'; $('#rdPh').hidden = false;
+    let resp;
+    try {
+      resp = await fetch('/api/media/stream?' + p.toString(), {cache: 'no-store'});
+    } catch(e) {
+      fallbackHD('连不上对端：' + (e.message || e)); return;
+    }
+    const ct = (resp.headers.get('Content-Type') || '').trim();
+    if(!ct.startsWith('video/mp4')){
+      let msg = '对端没能开高清画面';
+      try { const j = await resp.json(); msg = j.error || msg; } catch(e) {}
+      fallbackHD(msg); return;
+    }
+    if(!window.MediaSource || !MediaSource.isTypeSupported(ct)){
+      fallbackHD('这个浏览器解不了该编码（' + ct + '），已切回兼容画面'); return;
+    }
+    const v = $('#rdVideo');
+    const ms = new MediaSource();
+    hd = {v: v, ms: ms, sb: null, reader: resp.body.getReader(), stop: false, url: ''};
+    hd.url = URL.createObjectURL(ms);
+    v.src = hd.url;
+    await new Promise(res=>{
+      if(ms.readyState === 'open') return res();
+      ms.addEventListener('sourceopen', res, {once: true});
+    });
+    if(hd.stop) return;
+    try { hd.sb = ms.addSourceBuffer(ct); }
+    catch(e) { fallbackHD('播放器不接受这个编码：' + e.message); return; }
+    v.style.display = 'block';
+    $('#rdImg').style.display = 'none';
+    $('#rdPh').hidden = true;
+    v.onloadedmetadata = ()=>{ if(v.videoWidth){ natW = v.videoWidth; natH = v.videoHeight; } };
+    v.play().catch(()=>{});
+    const codec = (resp.headers.get('X-YR-Codec') || '').toUpperCase();
+    const enc = resp.headers.get('X-YR-Encoder') || '';
+    const hw = resp.headers.get('X-YR-HW') === '1';
+    const w = resp.headers.get('X-YR-Width') || '?';
+    const h = resp.headers.get('X-YR-Height') || '?';
+    $('#rdNote').textContent = codec + ' · ' + (hw ? '硬件编码' : '软件编码') + ' · ' + enc + ' · ' + w + '×' + h;
+    pumpHD();
+  }
+
+  // 往 SourceBuffer 里塞一块，等它吃完再塞下一块
+  function abP(buf){
+    return new Promise((res, rej)=>{
+      const sb = hd && hd.sb;
+      if(!sb) return rej(new Error('播放器已关闭'));
+      const doAppend = ()=>{
+        try { sb.appendBuffer(buf); } catch(e) { return rej(e); }
+        sb.addEventListener('updateend', ()=>res(), {once: true});
+      };
+      if(sb.updating) sb.addEventListener('updateend', doAppend, {once: true});
+      else doAppend();
+    });
+  }
+
+  async function pumpHD(){
+    const st = hd; if(!st) return;
+    const v = st.v, reader = st.reader;
+    try {
+      while(!st.stop){
+        const {value, done} = await reader.read();
+        if(done || st.stop) break;
+        if(value && value.byteLength) await abP(value);
+        // 缓冲超过 12 秒就丢掉前段，避免延迟越拖越大
+        if(v.buffered.length && v.currentTime - v.buffered.start(0) > 12){
+          try { st.sb.remove(0, v.currentTime - 6); } catch(e) {}
+        }
+        v.play().catch(()=>{});
+      }
+    } catch(e) {
+      if(!st.stop) $('#rdNote').textContent = '画面中断：' + (e.message || e);
+    }
+  }
+
+  function stopHD(){
+    if(!hd) return;
+    hd.stop = true;
+    try { hd.reader && hd.reader.cancel(); } catch(e) {}
+    try { hd.v.pause(); } catch(e) {}
+    try { hd.v.removeAttribute('src'); hd.v.load(); } catch(e) {}
+    try { if(hd.url) URL.revokeObjectURL(hd.url); } catch(e) {}
+    hd = null;
+    viewerOn = false;
+    if(inputTimer){ clearInterval(inputTimer); inputTimer = null; }
+    inputQ = [];
+  }
+
+  function fallbackHD(msg){
+    stopHD();
+    $('#rdMode').value = 'mj';
+    $('#rdNote').textContent = msg;
+    $('#rdPh').hidden = false;
+    $('#rdPh').textContent = '已切回兼容画面';
     startViewer();
   }
 
@@ -1362,16 +1524,17 @@
       if(viewerBusy) return;
       viewerBusy = true;
       const q = state.cfg.rd_quality || 75;
-      const src = '/api/rd/stream?w=' + encodeURIComponent($('#rdW').value) +
+      const src = '/api/rd/stream?w=' + encodeURIComponent($('#rdW').value || 1920) +
         '&fps=' + encodeURIComponent($('#rdFps').value) +
         '&q=' + q + '&mon=' + encodeURIComponent($('#rdMon').value) + '&t=' + Date.now();
       const img = new Image();
       img.onload = ()=>{
         const box = $('#rdImg');
         box.src = img.src; box.style.display = 'block';
+        $('#rdVideo').style.display = 'none';
         $('#rdPh').hidden = true;
         natW = img.naturalWidth; natH = img.naturalHeight;
-        $('#rdNote').textContent = natW + '×' + natH;
+        $('#rdNote').textContent = natW + '×' + natH + ' · JPEG';
         viewerBusy = false;
       };
       img.onerror = ()=>{
@@ -1381,7 +1544,7 @@
       img.src = src;
     };
     tick();
-    viewerTimer = setInterval(tick, 1000 / Math.max(4, parseInt($('#rdFps').value,10) || 15));
+    viewerTimer = setInterval(tick, 1000 / Math.min(30, Math.max(4, parseInt($('#rdFps').value,10) || 15)));
   }
   function stopViewer(){
     viewerOn = false;
@@ -1394,8 +1557,9 @@
   }
   $('#rdStop').onclick = ()=>{
     if(viewerOn){
-      stopViewer();
+      stopHD(); stopViewer();
       $('#rdImg').style.display = 'none';
+      $('#rdVideo').style.display = 'none';
       $('#rdPh').hidden = false;
       $('#rdPh').textContent = '已停止画面';
       $('#rdStop').textContent = '开始画面';
@@ -1403,13 +1567,31 @@
     } else {
       $('#rdStop').textContent = '停止画面';
       $('#rdPh').textContent = '正在连对方桌面…';
-      startViewer();
+      startByMode();
     }
   };
-  $('#rdW').onchange = ()=>{ if(viewerOn){ startViewer(); } };
-  $('#rdFps').onchange = ()=>{ if(viewerOn){ startViewer(); } };
-  $('#rdMon').onchange = ()=>{ if(viewerOn){ startViewer(); } };
-  $('#rdQ').onchange = ()=>{ state.cfg.rd_quality = parseInt($('#rdQ').value,10) || 75; if(viewerOn) startViewer(); };
+  // 任一参数变了就按当前模式重开会话
+  ['rdW','rdFps','rdMon','rdQ','rdBitrate','rdCodec','rdMode','rdAudio'].forEach(id=>{
+    const el = $('#'+id); if(!el) return;
+    el.onchange = ()=>{
+      if(id === 'rdQ') state.cfg.rd_quality = parseInt(el.value,10) || 75;
+      if(id === 'rdAudio' && el.checked) loadAudioDevices();
+      if(viewerOn) startByMode();
+    };
+  });
+
+  // 音频设备：被控端能抓到的声音（立体声混音 / 虚拟声卡 / 麦克风）
+  let audioDevs = [];
+  async function loadAudioDevices(){
+    if(audioDevs.length) return;
+    try {
+      const r = await api('/api/media/caps');
+      audioDevs = r.audio || [];
+      if(!audioDevs.length){
+        $('#rdNote').textContent = '对方机器没检测到可抓的声音设备（可在系统声音设置里启用立体声混音）';
+      }
+    } catch(e) {}
+  }
 
   // 键鼠：攒 40ms 一批发给对端
   const SPECIAL = {ctrl:'ctrl',alt:'alt',shift:'shift',win:'win',meta:'win',esc:'esc',tab:'tab',

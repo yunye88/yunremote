@@ -67,6 +67,8 @@ Source: "..\vendor\easytier\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; easytier-core 直接依赖 Packet.dll（缺它启动会报 0xc0000135）；WinDivert64.sys 供其流量接管用
 Source: "..\vendor\easytier\Packet.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\vendor\easytier\WinDivert64.sys"; DestDir: "{app}"; Flags: ignoreversion
+; 5.1 高清画面：被控端用本机显卡编码 H.265/H.264，ffmpeg 随包分发
+Source: "..\dist\ffmpeg\*"; DestDir: "{app}\ffmpeg"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\dist\ui\YunRemote.UI.exe"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "..\dist\ui\Microsoft.Web.WebView2.Core.dll"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "..\dist\ui\Microsoft.Web.WebView2.WinForms.dll"; DestDir: "{app}\ui"; Flags: ignoreversion

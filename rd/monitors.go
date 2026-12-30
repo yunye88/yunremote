@@ -29,6 +29,9 @@ type Monitor struct {
 	Primary bool   `json:"primary"`
 }
 
+// Monitors 本机显示器清单。给上层（高清画面管线、界面）直接用，不必再走一遍通道。
+func Monitors() []Monitor { return monitors() }
+
 // OpenMonitors 主控端：拿对端的显示器列表。
 func OpenMonitors(ctx context.Context, tun *channel.Tunnel) ([]Monitor, error) {
 	st, err := tun.OpenStream(ctx)

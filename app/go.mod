@@ -10,6 +10,7 @@ require (
 	yunremote/feature v0.0.0
 	yunremote/gateway v0.0.0
 	yunremote/identity v0.0.0
+	yunremote/media v0.0.0
 	yunremote/rd v0.0.0
 	yunremote/xfer v0.0.0
 )
@@ -27,6 +28,7 @@ replace (
 	yunremote/feature => ../feature
 	yunremote/gateway => ../gateway
 	yunremote/identity => ../identity
+	yunremote/media => ../media
 	yunremote/rd => ../rd
 	yunremote/xfer => ../xfer
 )
