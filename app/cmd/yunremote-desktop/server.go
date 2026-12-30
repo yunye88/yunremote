@@ -313,6 +313,17 @@ func (a *App) Routes() http.Handler {
 		writeJSON(w, 200, logs)
 	})
 
+	// 设置 → 存储 → 清理日志：只删日志文件与内存里这一轮的日志，
+	// 账号令牌、设备目录、远控记录都不碰。
+	mux.HandleFunc("POST /api/logs/clear", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		a.logs = nil
+		a.mu.Unlock()
+		_ = os.Remove(logPath())
+		_ = os.Remove(logPath() + ".1")
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
+
 	// 手机「添加到主屏」用的清单，MIME 得对，不能靠 FileServer 猜
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 		raw, err := ui.FS.Open("manifest.webmanifest")

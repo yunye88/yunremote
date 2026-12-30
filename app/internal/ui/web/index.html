@@ -28,6 +28,25 @@
       --shadow:0 1px 2px rgba(0,0,0,.6), 0 16px 40px rgba(0,0,0,.5);
     }
   }
+  /* 设置 → 外观：可以强制深或浅；不设就跟随系统（上面的 media 生效） */
+  html[data-theme="light"]{
+    color-scheme:light;
+    --bg:#f5f5f7; --bg2:#ececf0; --panel:#ffffff; --panel2:#fbfbfd;
+    --line:rgba(0,0,0,.09); --line2:rgba(0,0,0,.055);
+    --tx:#1d1d1f; --tx2:#6e6e73; --tx3:#a1a1a6;
+    --accent:#0071e3; --accent2:#0a84ff; --accentSoft:rgba(0,113,227,.10);
+    --rail:#e9e9ee; --rail2:#dfdfe6;
+    --shadow:0 1px 2px rgba(0,0,0,.05), 0 10px 30px rgba(0,0,0,.06);
+  }
+  html[data-theme="dark"]{
+    color-scheme:dark;
+    --bg:#0f1013; --bg2:#16171b; --panel:#1c1d21; --panel2:#202126;
+    --line:rgba(255,255,255,.10); --line2:rgba(255,255,255,.055);
+    --tx:#f5f5f7; --tx2:#a1a1a6; --tx3:#6e6e73;
+    --accent:#0a84ff; --accent2:#4aa8ff; --accentSoft:rgba(10,132,255,.16);
+    --rail:#141519; --rail2:#1b1c21;
+    --shadow:0 1px 2px rgba(0,0,0,.6), 0 16px 40px rgba(0,0,0,.5);
+  }
   *{box-sizing:border-box}
   html,body{height:100%; overflow:hidden}
   body{
@@ -122,6 +141,12 @@
   }
   .gfoot span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .gfoot .link{white-space:nowrap; flex:none}
+  .gmeta{
+    display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap;
+    margin-top:10px; font-size:11.5px; color:var(--tx3);
+  }
+  .gmeta a{color:var(--tx3)}
+  .gmeta a:hover{color:var(--accent)}
   .codebig{
     font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size:20px; letter-spacing:.1em;
     text-align:center; padding:16px 0; margin:12px 0 14px; border-radius:12px;
@@ -238,6 +263,14 @@
   .dtable .dm{font-family:var(--mono, ui-monospace, Consolas, monospace); font-size:12px}
   .codebox{background:var(--panel); border:1px solid var(--line2); border-radius:12px; padding:12px; margin-bottom:10px}
   .codebox p{margin:0 0 8px; font-size:12px; color:var(--tx3); line-height:1.6}
+  /* 设备页顶部的「本机」条：本机识别码与访问码就摆在设备目录上头 */
+  .selfcard{
+    background:var(--panel); border:1px solid var(--line2); border-radius:12px;
+    padding:4px 16px 8px; margin-bottom:12px;
+  }
+  .selfcard .top{display:flex; align-items:center; gap:8px; padding:8px 0 2px; font-size:12px; color:var(--tx2)}
+  .selfcard .top b{font-size:13px; color:var(--tx)}
+  .selfcard .top .grow{flex:1}
 
   /* 中栏里的东西 */
   .seg{display:inline-flex; padding:3px; border-radius:10px; background:rgba(128,128,128,.12); flex-wrap:wrap}
@@ -430,6 +463,11 @@
       <span id="gAddr">账号服务：读取中…</span>
       <button class="link" id="toAddr" type="button">改地址</button>
     </div>
+    <div class="gmeta">
+      <span id="gVer">雲远程</span>
+      <span>作者：雲晔</span>
+      <a href="https://github.com/yunye88/yunremote" data-url="https://github.com/yunye88/yunremote">GitHub ↗</a>
+    </div>
 
     <form id="addrBox" hidden style="margin-top:12px">
       <label class="f"><span>内网地址</span><input id="adLan" type="text" placeholder="http://192.168.0.21:8090"></label>
@@ -461,8 +499,7 @@
       <div class="m"><b id="railUser">—</b><span id="railRole">未登录</span></div>
     </div>
     <nav class="nav">
-      <button data-nav="assist"><span class="ic">◈</span>远程协助</button>
-      <button data-nav="devices"><span class="ic">▤</span>设备列表</button>
+      <button data-nav="devices" class="on"><span class="ic">▤</span>设备</button>
       <button data-nav="account"><span class="ic">◑</span>账户</button>
       <button data-nav="settings"><span class="ic">⚙</span>设置</button>
     </nav>
@@ -475,41 +512,28 @@
 
   <!-- 2 列表区 -->
   <section class="col2">
-    <!-- 远程协助 -->
-    <div class="c2head" data-h="assist" hidden><h2>远程协助</h2><p>本机身份与连接入口</p></div>
-    <div class="c2body" data-pane="assist" hidden>
-      <div class="h3">允许控制本设备</div>
-      <div class="card" style="padding:14px">
-        <div class="stat"><span class="k">本机识别码</span><span class="v mono" id="asMyCode">—</span></div>
-        <div class="stat"><span class="k">访问码</span><span class="v mono" id="asMyPass">—</span></div>
-        <div class="stat"><span class="k">状态</span><span class="v" id="asMyState">—</span></div>
-        <div class="row" style="margin-top:10px">
-          <button class="btn sm" id="asCopy">复制识别码</button>
-          <button class="btn sm" id="asEditPass">改访问码</button>
-        </div>
-      </div>
-
-      <div class="h3">远程控制设备</div>
-      <div class="card" style="padding:14px">
-        <label class="f"><span>伙伴识别码</span><input id="asCode" type="text" placeholder="8 位识别码，如 1272 3079"></label>
-        <label class="f"><span>验证码（可留空）</span><input id="asPass" type="password" placeholder="对方的访问码"></label>
-        <div class="seg" id="asMode">
-          <button data-m="control" class="on">桌面控制</button>
-          <button data-m="view">桌面观看</button>
-          <button data-m="files">远程文件</button>
-        </div>
-        <button class="btn primary" id="asGo" style="width:100%; margin-top:12px">连接</button>
-        <p class="muted" id="asNote" style="font-size:11.5px; margin:8px 0 0; line-height:1.6"></p>
-      </div>
-    </div>
-
-    <!-- 设备列表 -->
-    <div class="c2head" data-h="devices" hidden><h2>设备列表</h2><p id="devSub">点一台设备，右边看它的识别码与操作入口</p></div>
+    <!-- 设备：本机在顶上，下面是账号名下的设备 -->
+    <div class="c2head" data-h="devices" hidden><h2>设备</h2><p id="devSub">这台电脑 + 账号名下挂载的设备，点一台看它右边</p></div>
     <div class="c2body" data-pane="devices" hidden>
+      <div class="selfcard">
+        <div class="top"><span class="dot ok" id="sfDot"></span><b>本机</b><span id="sfName">—</span>
+          <span class="grow"></span><span id="sfState" style="font-size:11.5px">运行中</span></div>
+        <div class="stat">
+          <span class="k">识别码</span>
+          <span class="act"><span class="v mono" id="sfCode">—</span>
+            <button class="link" id="sfCopy">复制</button></span>
+        </div>
+        <div class="stat">
+          <span class="k">访问码</span>
+          <span class="act"><span class="v mono" id="sfPass">—</span>
+            <button class="link" id="sfEditPass">修改</button></span>
+        </div>
+      </div>
+
       <div class="tools">
         <input id="devSearch" type="search" placeholder="搜索设备名 / 识别码">
         <button class="icobtn" id="devRefresh" title="刷新">⟳</button>
-        <button class="icobtn" id="devClaim" title="添加本机">＋</button>
+        <button class="icobtn" id="devClaim" title="把本机加进账号设备簿">＋</button>
       </div>
       <div class="tools">
         <div class="seg" id="devSeg">
@@ -519,11 +543,19 @@
         </div>
       </div>
       <div class="codebox" id="devCodeBox" hidden>
-        <p>输入对方的 8 位识别码，直接发起远程协助</p>
-        <div class="tools" style="margin:0">
+        <p>输入对方的 8 位识别码，选一个模式直接发起远程协助</p>
+        <div class="tools" style="margin:0 0 8px">
           <input id="devCodeIn" type="text" inputmode="numeric" placeholder="如 1272 3079" style="flex:1; min-width:0; height:32px">
-          <button class="btn sm" id="devCodeGo">连接</button>
         </div>
+        <div class="tools" style="margin:0">
+          <div class="seg" id="asMode">
+            <button data-m="control" class="on">桌面控制</button>
+            <button data-m="view">桌面观看</button>
+            <button data-m="files">远程文件</button>
+          </div>
+          <button class="btn primary sm" id="devCodeGo">连接</button>
+        </div>
+        <p class="muted" id="asNote" style="font-size:11.5px; margin:8px 0 0; line-height:1.6"></p>
       </div>
       <ul class="devlist" id="devList"></ul>
       <div class="empty" id="devEmpty" hidden></div>
@@ -554,6 +586,8 @@
         <li data-item="about"><span class="ic">ⓘ</span><div>关于雲远程<small>这套软件能做什么</small></div><span class="chev">›</span></li>
         <li data-item="svc"><span class="ic">◎</span><div>后台服务<small>状态、日志与重启</small></div><span class="chev">›</span></li>
         <li data-item="self"><span class="ic">🛡</span><div>这台电脑被控权限<small>谁能连、能不能动键鼠</small></div><span class="chev">›</span></li>
+        <li data-item="look"><span class="ic">◐</span><div>外观<small>深色、浅色或跟随系统</small></div><span class="chev">›</span></li>
+        <li data-item="store"><span class="ic">⛁</span><div>存储<small>日志与界面缓存</small></div><span class="chev">›</span></li>
       </ul>
       <div class="sheet" id="stSheet" hidden></div>
     </div>
@@ -587,7 +621,7 @@
           <h3 id="dvName">设备</h3>
           <p id="dvSub">—</p>
         </div>
-        <div class="card" style="padding:6px 14px">
+        <div class="card" style="padding:6px 18px">
           <div class="stat">
             <span class="k">识别码</span>
             <span class="act"><span class="v mono" id="dvCode">—</span>
@@ -615,22 +649,6 @@
         <div class="h3">操作记录</div>
         <ul class="recs" id="dvRecs"></ul>
         <div class="empty" id="dvRecsEmpty" hidden>这台设备还没有操作记录</div>
-      </div>
-
-      <!-- 远程协助：连接属性 -->
-      <div class="propwrap" id="propAssist" hidden>
-        <div class="phead">
-          <h3>连接属性</h3>
-          <p>这台电脑的通道、账号与最近的操作都记在这里</p>
-        </div>
-        <div class="card" style="padding:6px 14px">
-          <div class="stat"><span class="k">本机名称</span><span class="v" id="asName">—</span></div>
-          <div class="stat"><span class="k">通道服务器</span><span class="v mono" id="asHub" style="font-size:12px">—</span></div>
-          <div class="stat"><span class="k">账号服务</span><span class="v" id="asAcc">—</span></div>
-          <div class="stat"><span class="k">被控服务</span><span class="v" id="asServe">—</span></div>
-        </div>
-        <div class="h3">最近操作</div>
-        <ul class="recs" id="asRecs"></ul>
       </div>
 
       <!-- 账户：改口令 -->
@@ -734,6 +752,41 @@
             <button class="sw" data-cfg="lan_on"></button>
           </div>
           <div class="kv" style="margin-top:8px"><span class="k">局域网地址</span><span class="v mono" id="stLanUrl" style="font-size:12px">—</span></div>
+        </div>
+      </div>
+
+      <!-- 设置：外观 -->
+      <div class="propwrap" id="propLook" hidden>
+        <div class="phead"><h3>外观</h3><p>只影响这台电脑上的界面，不改系统主题</p></div>
+        <div class="card">
+          <div class="selm">
+            <span class="muted" style="font-size:13px">配色</span>
+            <select id="stTheme">
+              <option value="auto">跟随系统</option>
+              <option value="dark">深色</option>
+              <option value="light">浅色</option>
+            </select>
+          </div>
+          <p class="muted" style="margin:10px 0 0; font-size:12px; line-height:1.7">
+            深色模式用分层灰阶，不纯黑；浅色模式偏中性灰，长时间看不刺眼。
+          </p>
+        </div>
+      </div>
+
+      <!-- 设置：存储 -->
+      <div class="propwrap" id="propStore" hidden>
+        <div class="phead"><h3>存储</h3><p>日志与界面缓存都在这台电脑上，不影响账号与设备数据</p></div>
+        <div class="card">
+          <div class="kv"><span class="k">日志文件</span><span class="v mono" id="stLogPath" style="font-size:11.5px">%LOCALAPPDATA%\YunRemote\logs</span></div>
+          <div class="kv"><span class="k">本次运行日志</span><span class="v" id="stLogLines">—</span></div>
+          <div class="kv"><span class="k">界面缓存</span><span class="v" id="stCacheNote">每次启动都会重新拉界面，不留旧页</span></div>
+          <div class="row" style="margin-top:12px">
+            <button class="btn sm" id="stLogRefresh">刷新</button>
+            <button class="btn sm danger" id="stLogClear">清理日志</button>
+          </div>
+          <p class="muted" style="margin:10px 0 0; font-size:12px; line-height:1.7">
+            清理只删日志文件与本次运行的内存日志，账号令牌、设备目录、远控记录都不动。
+          </p>
         </div>
       </div>
     </div>
@@ -952,8 +1005,8 @@
     $$('.c2head[data-h]').forEach(p=> p.hidden = p.dataset.h!==n);
   }
   function setProp(name){
-    const ids = ['propEmpty','propDevice','propAssist','propPw','propRec','propLogout',
-                 'propUpdate','propAbout','propSvc','propSelf'];
+    const ids = ['propEmpty','propDevice','propPw','propRec','propLogout',
+                 'propUpdate','propAbout','propSvc','propSelf','propLook','propStore'];
     ids.forEach(id=> { const el=$('#'+id); if(el) el.hidden = (id !== 'prop' + name); });
     if(name==='Empty'){
       const devView = state.view==='devices' || state.view==='device';
@@ -998,14 +1051,13 @@
     $('#app').classList.toggle('nodetail', !on);
     if(!on) closeSheet();
   }
-  // page: assist / devices / device / account / settings / remote / files
+  // page: devices / device / account / settings / remote / files
   function show(page){
     state.view = page;
     if(page==='remote'){ openWs('wsRemote'); return; }
     if(page==='files'){ openWs('wsFiles'); return; }
     closeWs();
-    if(page==='assist'){ setDetailMode(true); setNav('assist'); setProp('Assist'); paintAssist(); }
-    else if(page==='devices'){ setDetailMode(true); setNav('devices'); setProp(state.dev ? 'Device' : 'Empty'); }
+    if(page==='devices'){ setDetailMode(true); setNav('devices'); setProp(state.dev ? 'Device' : 'Empty'); }
     else if(page==='device'){ setDetailMode(true); setNav('devices'); setProp('Device'); }
     else if(page==='account'){
       setDetailMode(false); setNav('account');
@@ -1023,9 +1075,8 @@
   function paintRibbon(){
     const v = state.view || 'devices';
     let t = '设备';
-    if(v==='assist') t = '远程协助';
-    else if(v==='account') t = state.acItem ? ({pw:'账户 · 修改口令', rec:'账户 · 恢复码', logout:'账户 · 退出登录'}[state.acItem] || '账户') : '账户';
-    else if(v==='settings') t = state.stItem ? ({update:'设置 · 软件更新', about:'设置 · 关于', svc:'设置 · 后台服务', self:'设置 · 被控权限'}[state.stItem] || '设置') : '设置';
+    if(v==='account') t = state.acItem ? ({pw:'账户 · 修改口令', rec:'账户 · 恢复码', logout:'账户 · 退出登录'}[state.acItem] || '账户') : '账户';
+    else if(v==='settings') t = state.stItem ? ({update:'设置 · 软件更新', about:'设置 · 关于', svc:'设置 · 后台服务', self:'设置 · 被控权限', look:'设置 · 外观', store:'设置 · 存储'}[state.stItem] || '设置') : '设置';
     else if(v==='device') t = '设备属性';
     else if(v==='remote') t = '远程控制';
     else if(v==='files') t = '远程文件';
@@ -1052,14 +1103,15 @@
     if(state.stItem==='about') return 'About';
     if(state.stItem==='svc') return 'Svc';
     if(state.stItem==='self') return 'Self';
+    if(state.stItem==='look') return 'Look';
+    if(state.stItem==='store') return 'Store';
     return 'Empty';
   }
 
   $$('.nav button[data-nav]').forEach(b=>{
     b.onclick = ()=>{
       const n = b.dataset.nav;
-      if(n==='assist') show('assist');
-      else if(n==='devices') show('devices');
+      if(n==='devices') show('devices');
       else if(n==='account'){ state.acItem=''; show('account'); paintAccount(); }
       else if(n==='settings'){ state.stItem=''; show('settings'); }
     };
@@ -1077,52 +1129,41 @@
     show('settings');
     if(state.stItem==='svc') loadService();
     if(state.stItem==='update') paintUpdate();
+    if(state.stItem==='store') loadStore();
+    if(state.stItem==='look') $('#stTheme').value = localStorage.getItem('yr.theme') || 'auto';
   };
 
   $('#rdBack').onclick = ()=>{ closeWs(); show(state.dev ? 'device' : 'devices'); };
   $('#flBack').onclick = ()=>{ show(state.dev ? 'device' : 'devices'); };
 
-  /* =================== 远程协助 =================== */
+  /* =================== 本机：设备页顶上的识别码与访问码 =================== */
   let asMode = 'control';
   $('#asMode').onclick = e=>{
     const b = e.target.closest('button[data-m]'); if(!b) return;
     asMode = b.dataset.m;
     $$('#asMode button').forEach(x=> x.classList.toggle('on', x===b));
   };
-  $('#asCopy').onclick = async ()=>{
-    const t = normCode($('#asMyCode').textContent);
-    try{ await navigator.clipboard.writeText(t); $('#asCopy').textContent='已复制'; }
-    catch(e){ $('#asCopy').textContent='请手动选中'; }
+  $('#sfCopy').onclick = async ()=>{
+    const t = normCode($('#sfCode').textContent);
+    try{ await navigator.clipboard.writeText(t); $('#sfCopy').textContent='已复制';
+      setTimeout(()=>{ $('#sfCopy').textContent='复制'; }, 1600); }
+    catch(e){ $('#sfCopy').textContent='请手动选中'; }
   };
-  $('#asEditPass').onclick = async ()=>{
+  $('#sfEditPass').onclick = async ()=>{
     const cur = state.cfg.access_code || '';
     const v = prompt('本机的访问码（对端连你时要输这个）', cur);
     if(v===null) return;
     const r = await saveCfg({access_code: (v||'').trim()});
     if(!r.ok){ alert(r.error || '保存失败'); return; }
-    paintAssist();
+    paintSelf();
   };
-  $('#asGo').onclick = async ()=>{
-    const code = normCode($('#asCode').value);
-    const note = $('#asNote');
-    if(code.length < 6){ note.textContent = '识别码不对，应该是 8 位数字'; return; }
-    note.textContent = '正在准备通道…';
-    const r = await post('/api/device/select', {code});
-    if(!r.ok){ note.textContent = r.error || '连不上这台设备'; return; }
-    note.textContent = '';
-    state.dev = { device_code: code, name: '伙伴 ' + fmtCode(code), platform:'', online:true, mine:false };
-    if(asMode==='files'){ openFilesFor(state.dev); return; }
-    startRemote(asMode==='view' ? 'view' : 'control');
-  };
-  function paintAssist(){
+  function paintSelf(){
     const s = state.s || {};
-    $('#asMyCode').textContent = fmtCode(s.code);
-    $('#asMyPass').textContent = state.cfg.access_code || '未设置';
-    $('#asMyState').innerHTML = '<span class="dot ok"></span> 在线';
-    $('#asName').textContent = s.name || s.device_name || '本机工作站';
-    $('#asHub').textContent = (state.cfg.hub || '—');
+    $('#sfCode').textContent = fmtCode(s.code);
+    $('#sfPass').textContent = state.cfg.access_code || '未设置';
+    $('#sfName').textContent = s.name || s.device_name || '本机工作站';
+    $('#sfState').innerHTML = '<span class="dot ok"></span> 在线';
     $('#railCode').textContent = fmtCode(s.code);
-    loadRecords('', '#asRecs');
   }
 
   /* =================== 设备目录 =================== */
@@ -1137,13 +1178,19 @@
   $('#devSearch').oninput = ()=> paintDevices();
   $('#devRefresh').onclick = ()=> loadDevices(true);
   $('#devClaim').onclick = claimSelf;
-  $('#devCodeGo').onclick = ()=>{
-    const c = normCode($('#devCodeIn').value || ''); if(!c){ return; }
-    $('#asCode').value = c;
-    show('assist');
-    setTimeout(()=> $('#asGo').click(), 60);
+  $('#devCodeGo').onclick = async ()=>{
+    const code = normCode($('#devCodeIn').value || '');
+    const note = $('#asNote');
+    if(code.length < 6){ note.textContent = '识别码不对，应该是 8 位数字'; return; }
+    note.textContent = '正在准备通道…';
+    const r = await post('/api/device/select', {code});
+    if(!r.ok){ note.textContent = r.error || '连不上这台设备'; return; }
+    note.textContent = '';
+    state.dev = { device_code: code, name: '伙伴 ' + fmtCode(code), platform:'', online:true, mine:false };
+    if(asMode==='files'){ openFilesFor(state.dev); return; }
+    startRemote(asMode==='view' ? 'view' : 'control');
   };
-  $('#c3Refresh').onclick = ()=>{ if(state.view==='assist') paintAssist(); else if(state.view==='account') paintAccount(); else if(state.view==='settings') loadService(); else loadDevices(true); };
+  $('#c3Refresh').onclick = ()=>{ if(state.view==='account') paintAccount(); else if(state.view==='settings') loadService(); else loadDevices(true); };
   $('#c3More').onclick = ()=> show('settings');
   // 外部链接一律交给系统浏览器：外壳监听了 NewWindowRequested
   $$('a[data-url]').forEach(a=>{
@@ -1520,6 +1567,31 @@
   }
 
   /* =================== 设置 =================== */
+  /* 外观：auto 跟随系统；dark / light 强制，只存本机 */
+  function applyTheme(mode){
+    const root = document.documentElement;
+    if(mode==='dark' || mode==='light') root.dataset.theme = mode;
+    else root.removeAttribute('data-theme');
+    try{ localStorage.setItem('yr.theme', mode); }catch(e){}
+  }
+  applyTheme(localStorage.getItem('yr.theme') || 'auto');
+  $('#stTheme').onchange = ()=> applyTheme($('#stTheme').value);
+
+  /* 存储：日志行数与清理 */
+  async function loadStore(){
+    const r = await api('/api/logs');
+    const n = Array.isArray(r) ? r.length : 0;
+    $('#stLogLines').textContent = n ? (n + ' 行') : '还没有日志';
+  }
+  $('#stLogRefresh').onclick = loadStore;
+  $('#stLogClear').onclick = async ()=>{
+    if(!confirm('清理日志文件与本次运行日志？账号、设备与远控记录都不动。')) return;
+    const r = await post('/api/logs/clear', {});
+    if(!r.ok){ alert(r.error || '清理失败'); return; }
+    await loadStore();
+    alert('日志已清理');
+  };
+
   $$('.sw[data-cfg]').forEach(b=>{
     b.onclick = async ()=>{
       const k = b.dataset.cfg;
@@ -1607,7 +1679,6 @@
     const acc = sv.ok ? (sv.account || {}) : {};
     const okHealth = acc.health || (a.health ? '正常' : '连不上');
     $('#acHealth').textContent = okHealth;
-    $('#asAcc').textContent = (a.base || '—') + ' · ' + okHealth;
   }
   $('#pwGo').onclick = async ()=>{
     const o = $('#pwOld').value, n = $('#pwNew').value, n2 = $('#pwNew2').value;
@@ -1643,17 +1714,11 @@
     if(!s.version) return;
     state.s = s; state.cfg = s.config || {};
     $('#tv').textContent = 'v' + s.version;
+    $('#gVer').textContent = '雲远程 v' + s.version;
     $('#stCur').textContent = '当前 v' + s.version;
     $('#stVer2').textContent = 'v' + s.version;
     $('#stSelfCode').textContent = fmtCode(s.code);
-    $('#railCode').textContent = fmtCode(s.code);
-    $('#asMyCode').textContent = fmtCode(s.code);
-    $('#asMyPass').textContent = state.cfg.access_code || '未设置';
-    $('#asMyState').innerHTML = '<span class="dot ok"></span> 在线';
-    $('#asName').textContent = s.name || '本机工作站';
-    $('#asHub').textContent = state.cfg.hub || '—';
-    $('#asServe').textContent = (state.cfg.rd_on ? '允许远控' : '关闭') +
-      ' · ' + (state.cfg.rd_input ? '允许键鼠' : '只读');
+    paintSelf();
     $('#stLanUrl').textContent = s.lan_url || '（未开）';
     $$('.sw[data-cfg]').forEach(b=>{
       const k = b.dataset.cfg;
@@ -1684,6 +1749,7 @@
     const s = await api('/api/state');
     state.s = s; state.cfg = s.config || {};
     $('#tv').textContent = s.version ? ('v' + s.version) : '';
+    $('#gVer').textContent = '雲远程' + (s.version ? ' v' + s.version : '');
     paintAddr();
     const a = await api('/api/account');
     if(a.logged_in){

@@ -19,11 +19,12 @@
   body{margin:0;background:var(--bg);color:var(--txt);
     font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
   a{color:var(--blue2);text-decoration:none}
-  header{position:sticky;top:0;z-index:9;display:flex;align-items:center;gap:14px;
-    padding:12px 22px;background:color-mix(in srgb,var(--bg) 88%,transparent);
+  header{position:sticky;top:0;z-index:9;display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+    padding:12px 20px;background:color-mix(in srgb,var(--bg) 88%,transparent);
     backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid var(--line)}
   .brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:.2px}
   .brand svg{width:30px;height:30px}
+  .brand small{color:var(--dim2);font-weight:500;font-size:13px}
   .ver{color:var(--dim2);font-size:12px;font-weight:500}
   .pill{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
   .pill.on{color:var(--green);border-color:color-mix(in srgb,var(--green) 40%,var(--line))}
@@ -39,15 +40,12 @@
     border-radius:10px;padding:9px 12px;width:100%}
   input:focus,select:focus{outline:none;border-color:var(--blue2)}
   label{display:block;font-size:12.5px;color:var(--dim);margin:0 0 5px}
-  main{max-width:1240px;margin:0 auto;padding:22px}
-  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}
-  .tabs button{border-radius:999px;padding:7px 16px;background:transparent;color:var(--dim);border:1px solid transparent}
-  .tabs button.on{background:var(--card);border-color:var(--line);color:var(--txt);font-weight:600}
+  main{max-width:1080px;margin:0 auto;padding:20px 20px 40px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:16px}
   .card h3{margin:0 0 4px;font-size:15px;font-weight:650}
   .card .hint{color:var(--dim2);font-size:12.5px;margin:0 0 14px}
   .grid{display:grid;gap:12px}
-  .g4{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+  .g4{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
   .kv{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
   .kv .k{font-size:12px;color:var(--dim2)}
   .kv .v{font-size:17px;font-weight:650;margin-top:3px;word-break:break-all}
@@ -63,15 +61,58 @@
   .badge.g{color:var(--green);border-color:color-mix(in srgb,var(--green) 35%,var(--line))}
   .badge.o{color:var(--orange);border-color:color-mix(in srgb,var(--orange) 35%,var(--line))}
   .badge.r{color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,var(--line))}
-  .empty{color:var(--dim2);font-size:13px;padding:14px 2px}
+  .empty{color:var(--dim2);font-size:13px;padding:14px 2px;line-height:1.8}
   .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--card);
     border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13.5px;
-    box-shadow:0 10px 30px rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:.2s}
+    box-shadow:0 10px 30px rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:.2s;z-index:80}
   .toast.show{opacity:1}
   .toast.err{border-color:color-mix(in srgb,var(--red) 45%,var(--line));color:var(--red)}
-  .login{max-width:420px;margin:9vh auto}
   .hide{display:none!important}
   code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--dim)}
+
+  /* 登录页 */
+  .login{max-width:420px;margin:7vh auto;padding:22px}
+  .lgbrand{display:flex;align-items:center;gap:11px;margin-bottom:18px}
+  .lgbrand svg{width:44px;height:44px;flex:none}
+  .lgbrand b{display:block;font-size:17px}
+  .lgbrand small{display:block;font-size:12px;color:var(--dim2)}
+  .lglink{display:flex;justify-content:space-between;gap:14px;margin-top:12px;flex-wrap:wrap}
+  .lglink a{font-size:12.5px}
+  .lgfoot{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);
+    display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--dim2)}
+  .lgfoot a{color:var(--dim2)}
+  .codeout{margin-top:12px;padding:12px;border-radius:10px;background:var(--bg2);border:1px dashed var(--line);
+    font-family:ui-monospace,Consolas,monospace;letter-spacing:.1em;text-align:center;word-break:break-all}
+
+  /* 三个一级页 */
+  .subnav{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+  .subnav button{border-radius:999px;padding:7px 16px;background:transparent;color:var(--dim);border:1px solid transparent}
+  .subnav button.on{background:var(--card);border-color:var(--line);color:var(--txt);font-weight:600}
+
+  /* 设备行 */
+  .devs{display:flex;flex-direction:column;gap:8px}
+  .devrow{display:flex;align-items:center;gap:12px;padding:12px 14px;cursor:pointer;
+    background:var(--bg2);border:1px solid var(--line);border-radius:12px;transition:.15s}
+  .devrow:hover{border-color:var(--blue2)}
+  .devrow .dot{width:8px;height:8px;border-radius:50%;background:var(--dim2);flex:none}
+  .devrow .dot.on{background:var(--green)}
+  .devrow .m{min-width:0;flex:1}
+  .devrow b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .devrow small{display:block;color:var(--dim2);font-size:12px;margin-top:2px}
+  .devrow .ch{color:var(--dim2);font-size:16px}
+  .back{display:inline-flex;align-items:center;gap:6px;background:transparent;border:none;color:var(--blue2);
+    font-size:13px;padding:0;margin-bottom:12px}
+  .phead{margin-bottom:14px}
+  .phead h2{margin:0;font-size:19px}
+  .phead p{margin:4px 0 0;font-size:12.5px;color:var(--dim2)}
+  .inforow{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+  .inforow:last-child{border-bottom:none}
+  .inforow .k{color:var(--dim2)}
+  .inforow .v{text-align:right;word-break:break-all}
+  @media (max-width:640px){
+    main{padding:14px}
+    th,td{padding:8px 6px;font-size:12.5px}
+  }
 </style>
 </head>
 <body>
@@ -86,7 +127,7 @@
       <path fill="url(#cg)" d="M14.6 35.5C9.2 35.5 5 31.4 5 26.3c0-4.7 3.6-8.5 8.1-8.9 1.1-5.2 6-9 11.5-9 5.2 0 9.7 3.3 11.2 8.1 4.2.3 7.4 3.6 7.4 7.7 0 4.4-3.7 8-8.2 8H14.6z"/>
       <path fill="#fff" opacity=".82" d="M32.4 24.7c2.6 0 4.7 1.9 4.7 4.3 0 2.5-2.1 4.4-4.7 4.4h-4.1c-2.1 0-3.8-1.6-3.8-3.6 0-2 1.7-3.6 3.8-3.6h.3c.4-1 .9-1.5 1.6-1.5h2.2z"/>
     </svg>
-    <div>雲远程 <span style="color:var(--dim2);font-weight:500">节点管理台</span></div>
+    <div>雲远程 <small>节点管理台</small></div>
   </div>
   <span class="pill" id="modePill">—</span>
   <span class="ver" id="verPill"></span>
@@ -97,34 +138,61 @@
 </header>
 
 <main>
-  <!-- 登录 -->
+  <!-- 登录：打开先出这一屏 -->
   <section id="loginView" class="hide">
     <div class="card login">
-      <h3>登录节点管理台</h3>
-      <p class="hint">用账号服务里的管理员账号登录。口令只换令牌，本机不保存明文。</p>
-      <div style="margin-bottom:12px"><label>账号</label><input id="lgUser" autocomplete="username" placeholder="admin"></div>
-      <div style="margin-bottom:16px"><label>口令</label><input id="lgPass" type="password" autocomplete="current-password" placeholder="口令"></div>
-      <button class="primary" id="btnLogin" style="width:100%">登录</button>
-      <p class="hint" style="margin:10px 0 0"><a href="#" id="lnkForgot">忘记口令？用恢复码找回</a></p>
-      <div id="forgotBox" class="hide" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
+      <div class="lgbrand">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="url(#cg)" d="M14.6 35.5C9.2 35.5 5 31.4 5 26.3c0-4.7 3.6-8.5 8.1-8.9 1.1-5.2 6-9 11.5-9 5.2 0 9.7 3.3 11.2 8.1 4.2.3 7.4 3.6 7.4 7.7 0 4.4-3.7 8-8.2 8H14.6z"/>
+        </svg>
+        <div><b>登录节点管理台</b><small>账号、设备与授权都在这台飞牛上</small></div>
+      </div>
+
+      <form id="loginBox">
+        <div style="margin-bottom:12px"><label>账号</label><input id="lgUser" autocomplete="username" placeholder="admin"></div>
+        <div style="margin-bottom:14px"><label>口令</label><input id="lgPass" type="password" autocomplete="current-password" placeholder="登录口令"></div>
+        <button class="primary" id="btnLogin" type="submit" style="width:100%">登录</button>
+        <div class="lglink">
+          <a href="#" id="lnkReg">注册新账号</a>
+          <a href="#" id="lnkForgot">忘记口令 · 用恢复码找回</a>
+        </div>
+      </form>
+
+      <form id="regBox" class="hide" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
+        <p class="hint" style="margin-top:0">注册后会给你一串恢复码，忘记口令时只能靠它找回，请当场抄下来。</p>
+        <div style="margin-bottom:10px"><label>账号</label><input id="rgUser" autocomplete="username" placeholder="3–32 位字母数字"></div>
+        <div style="margin-bottom:10px"><label>口令</label><input id="rgPass" type="password" autocomplete="new-password" placeholder="至少 6 位"></div>
+        <div style="margin-bottom:12px"><label>再输一次</label><input id="rgPass2" type="password" autocomplete="new-password"></div>
+        <button class="primary" id="btnReg" type="submit" style="width:100%">注册并登录</button>
+        <div class="lglink"><a href="#" id="lnkRegBack">已有账号，返回登录</a></div>
+        <div id="rgCodeOut" class="codeout hide"></div>
+      </form>
+
+      <form id="forgotBox" class="hide" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
         <p class="hint" style="margin-top:0">填账号、恢复码和新口令。重置成功后旧口令立即失效，其它设备上的登录会被踢下线，并发放新的恢复码。</p>
         <div style="margin-bottom:10px"><label>账号</label><input id="fgUser" autocomplete="username"></div>
         <div style="margin-bottom:10px"><label>恢复码</label><input id="fgCode" placeholder="XXXX-XXXX-XXXX-XXXX"></div>
         <div style="margin-bottom:10px"><label>新口令</label><input id="fgPass" type="password" autocomplete="new-password" placeholder="至少 6 位"></div>
         <div style="margin-bottom:12px"><label>再输一次</label><input id="fgPass2" type="password" autocomplete="new-password"></div>
-        <button class="primary" id="btnForgot" style="width:100%">重置口令</button>
-        <div id="fgCodeOut" class="hide" style="margin-top:12px;padding:12px;border-radius:10px;background:var(--accent-soft,#1a2e8bff);font-family:ui-monospace,Consolas,monospace;letter-spacing:.1em;text-align:center"></div>
-      </div>
-      <p class="hint" id="loginTip" style="margin-top:12px;margin-bottom:0">
-        第一次用：口令在飞牛应用的 <code>account-admin.txt</code> 里；忘了就在应用目录跑
-        <code>yunremote-account -reset-admin 用户名:新口令</code>。
+        <button class="primary" id="btnForgot" type="submit" style="width:100%">重置口令</button>
+        <div class="lglink"><a href="#" id="lnkFgBack">返回登录</a></div>
+        <div id="fgCodeOut" class="codeout hide"></div>
+      </form>
+
+      <p class="hint" id="loginTip" style="margin-top:14px;margin-bottom:0">
+        第一次用：管理员口令在飞牛应用目录的 <code>account-admin.txt</code> 里。
       </p>
+      <div class="lgfoot">
+        <span id="lgVer">雲远程</span>
+        <span>作者：雲晔</span>
+        <a href="https://github.com/yunye88/yunremote" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </div>
     </div>
   </section>
 
-  <!-- 主体 -->
+  <!-- 主界面：设备 / 账户 / 设置 -->
   <section id="appView" class="hide">
-    <div class="tabs" id="tabs"></div>
+    <div class="subnav" id="nav"></div>
     <div id="panel"></div>
   </section>
 </main>
@@ -139,12 +207,14 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&":"&a
 const fmtTime = (t) => t ? new Date(t * 1000).toLocaleString("zh-CN", { hour12:false }) : "—";
 const fmtSize = (n) => n > 1048576 ? (n/1048576).toFixed(1)+" MB" : n > 1024 ? (n/1024).toFixed(0)+" KB" : (n||0)+" B";
 const fmtDur = (s) => { s = s|0; const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60); return d ? `${d} 天 ${h} 小时` : h ? `${h} 小时 ${m} 分` : `${m} 分`; };
+const fmtCode = (c) => (c || "").replace(/^(\d{4})(\d{4})$/, "$1 $2");
 
-const state = { token: localStorage.getItem("yr.token") || "", user: null, mode: "master", tab: "overview", devices: [], users: [], ver: "" };
+const state = { token: localStorage.getItem("yr.token") || "", user: null, mode: "master",
+                page: "devices", devId: null, devices: [], users: [], ver: "" };
 
 function toast(msg, err) {
   const t = $("#toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.className = "toast", 2600);
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.className = "toast", 2800);
 }
 
 async function api(path, opts = {}) {
@@ -169,6 +239,7 @@ async function boot() {
     const h = await (await fetch("/api/health")).json();
     state.mode = h.mode || "master"; state.ver = h.version || "";
     $("#verPill").textContent = h.version ? "v" + h.version : "";
+    $("#lgVer").textContent = "雲远程" + (h.version ? " v" + h.version : "");
     $("#modePill").textContent = state.mode === "member" ? "成员节点" : "主节点 · 数据在本机";
     $("#modePill").className = "pill " + (state.mode === "member" ? "" : "on");
   } catch (e) { toast("读不到节点信息：" + e.message, true); }
@@ -193,7 +264,8 @@ function showLogin() {
 }
 function showApp() {
   $("#loginView").classList.add("hide"); $("#appView").classList.remove("hide");
-  buildTabs(); render();
+  state.page = "devices"; state.devId = null;
+  buildNav(); render();
 }
 function logout(silent) {
   if (!silent) api("/api/logout", { method: "POST" }).catch(() => {});
@@ -201,7 +273,9 @@ function logout(silent) {
   showLogin();
 }
 
-$("#btnLogin").onclick = async () => {
+/* ---------- 登录 / 注册 / 找回 ---------- */
+$("#loginBox").onsubmit = async (e) => {
+  e.preventDefault();
   const u = $("#lgUser").value.trim(), p = $("#lgPass").value;
   if (!u || !p) return toast("账号和口令都要填", true);
   try {
@@ -212,17 +286,38 @@ $("#btnLogin").onclick = async () => {
     toast("已登录：" + r.user.username);
   } catch (e) { toast(e.message, true); }
 };
-$("#lgPass").addEventListener("keydown", e => { if (e.key === "Enter") $("#btnLogin").click(); });
-$("#btnLogout").onclick = () => logout(false);
-
-// 4.0：忘记口令——用恢复码自助重置，不需要登录
+$("#lnkReg").onclick = (e) => { e.preventDefault(); $("#regBox").classList.remove("hide"); $("#loginBox").classList.add("hide"); setTimeout(() => $("#rgUser").focus(), 50); };
+$("#lnkRegBack").onclick = (e) => { e.preventDefault(); $("#regBox").classList.add("hide"); $("#loginBox").classList.remove("hide"); };
 $("#lnkForgot").onclick = (e) => {
   e.preventDefault();
-  $("#forgotBox").classList.toggle("hide");
+  $("#forgotBox").classList.remove("hide"); $("#loginBox").classList.add("hide");
   if (!$("#fgUser").value) $("#fgUser").value = $("#lgUser").value.trim();
   setTimeout(() => $("#fgUser").focus(), 50);
 };
-$("#btnForgot").onclick = async () => {
+$("#lnkFgBack").onclick = (e) => { e.preventDefault(); $("#forgotBox").classList.add("hide"); $("#loginBox").classList.remove("hide"); };
+
+$("#regBox").onsubmit = async (e) => {
+  e.preventDefault();
+  const u = $("#rgUser").value.trim(), p = $("#rgPass").value, p2 = $("#rgPass2").value;
+  if (!u || !p) return toast("账号和口令都要填", true);
+  if (p !== p2) return toast("两次口令不一致", true);
+  if (p.length < 6) return toast("口令至少 6 位", true);
+  try {
+    const r = await api("/api/register", { method: "POST", body: { username: u, password: p } });
+    state.token = r.token; localStorage.setItem("yr.token", r.token);
+    state.user = r.user;
+    if (r.recovery_code) {
+      const out = $("#rgCodeOut");
+      out.textContent = "恢复码（只显示这一次）：" + r.recovery_code;
+      out.classList.remove("hide");
+    }
+    await refreshMe(); showApp();
+    toast("已注册并登录：" + u);
+  } catch (e) { toast(e.message, true); }
+};
+
+$("#forgotBox").onsubmit = async (e) => {
+  e.preventDefault();
   const u = $("#fgUser").value.trim(), c = $("#fgCode").value.trim();
   const p = $("#fgPass").value, p2 = $("#fgPass2").value;
   if (!u || !c || !p) return toast("账号、恢复码、新口令都要填", true);
@@ -239,19 +334,24 @@ $("#btnForgot").onclick = async () => {
     toast("口令已重置，用新口令登录");
   } catch (e) { toast(e.message, true); }
 };
+$("#lgPass").addEventListener("keydown", e => { if (e.key === "Enter") $("#btnLogin").click(); });
+$("#btnLogout").onclick = () => logout(false);
 
-const TABS = [
-  ["overview", "概览"], ["users", "成员"], ["devices", "设备"], ["grants", "授权"],
-  ["sessions", "会话"], ["audit", "审计"], ["data", "数据"], ["settings", "设置"]
-];
-function buildTabs() {
-  const box = $("#tabs"); box.innerHTML = "";
-  const list = state.mode === "member" ? [["overview","概览"],["settings","设置"]] : TABS;
-  list.forEach(([k, label]) => {
-    const b = el("button", state.tab === k ? "on" : "", label);
-    b.onclick = () => { state.tab = k; buildTabs(); render(); };
+/* ---------- 一级导航：设备 / 账户 / 设置 ---------- */
+function navList() {
+  return state.mode === "member"
+    ? [["devices", "节点"], ["settings", "设置"]]
+    : [["devices", "设备"], ["account", "账户"], ["settings", "设置"]];
+}
+function buildNav() {
+  const box = $("#nav"); box.innerHTML = "";
+  navList().forEach(([k, label]) => {
+    const b = el("button", state.page === k ? "on" : "", label);
+    b.onclick = () => { state.page = k; state.devId = null; buildNav(); render(); };
     box.appendChild(b);
   });
+  // 设备详情时把「设备」保持高亮
+  if (state.page === "device") box.querySelector('button')?.classList.add("on");
 }
 
 function card(title, hint) {
@@ -276,51 +376,162 @@ function kvBox(k, v, small) {
   b.appendChild(el("div", "v" + (small ? " sm" : ""), v == null ? "—" : String(v)));
   return b;
 }
+function infoRow(k, v) {
+  const r = el("div", "inforow");
+  r.appendChild(el("span", "k", k));
+  r.appendChild(el("span", "v", v == null ? "—" : String(v)));
+  return r;
+}
 
 async function render() {
   const p = $("#panel"); p.innerHTML = "";
   try {
-    if (state.mode === "member") return await renderMember(p);
-    const map = { overview: renderOverview, users: renderUsers, devices: renderDevices, grants: renderGrants,
-                  sessions: renderSessions, audit: renderAudit, data: renderData, settings: renderSettings };
-    await map[state.tab](p);
+    if (state.page === "device") return await renderDeviceDetail(p);
+    if (state.page === "account") return await renderAccount(p);
+    if (state.page === "settings") return await renderSettings(p);
+    return await renderDevices(p);
   } catch (e) { p.appendChild(el("div", "empty", "出错了：" + e.message)); }
 }
 
-/* ---------- 概览 ---------- */
-async function renderOverview(p) {
-  const o = await api("/api/admin/overview");
-  const g = el("div", "grid g4");
-  g.appendChild(kvBox("节点角色", o.mode === "member" ? "成员节点" : "主节点"));
-  g.appendChild(kvBox("版本", o.version));
-  g.appendChild(kvBox("运行时长", fmtDur(o.uptime)));
-  g.appendChild(kvBox("账号", (o.stats && o.stats.users) || 0));
-  g.appendChild(kvBox("设备", (o.stats && o.stats.devices) || 0));
-  g.appendChild(kvBox("授权", (o.stats && o.stats.grants) || 0));
-  g.appendChild(kvBox("有效会话", (o.stats && o.stats.sessions) || 0));
-  g.appendChild(kvBox("审计记录", o.audit || 0));
-  const c1 = card("这台节点", "主节点自己存全部账号数据；成员节点只转发，不落用户数据。");
-  c1.appendChild(g); p.appendChild(c1);
+/* ---------- 设备：账号名下挂载的设备 ---------- */
+async function renderDevices(p) {
+  if (state.mode === "member") return await renderMember(p);
 
-  const c2 = card("运行参数");
-  const g2 = el("div", "grid g4");
-  g2.appendChild(kvBox("局域网监听", o.listen || "—", true));
-  g2.appendChild(kvBox("HTTPS 监听", o.tls ? o.tls + "（外网走这个）" : "未开", true));
-  g2.appendChild(kvBox("账号库", o.db_path || "—", true));
-  g2.appendChild(kvBox("库大小", fmtSize(o.db_size), true));
-  c2.appendChild(g2); p.appendChild(c2);
+  const o = await api("/api/admin/overview");
+  const { devices } = await api("/api/admin/devices");
+  state.devices = devices;
+
+  const g = el("div", "grid g4");
+  g.appendChild(kvBox("节点", o.mode === "member" ? "成员节点" : "主节点"));
+  g.appendChild(kvBox("版本", "v" + o.version));
+  g.appendChild(kvBox("运行", fmtDur(o.uptime)));
+  g.appendChild(kvBox("设备", devices.length + " 台"));
+  g.appendChild(kvBox("账号", (o.stats && o.stats.users) || 0));
+  const c0 = card("这台节点", "账号库只有这一份，在你这台飞牛上；别的机器装了应用也只是连过来。");
+  c0.appendChild(g); p.appendChild(c0);
+
+  const c = card("账号名下的设备（" + devices.length + "）",
+    "点一台进去看识别码、授权与解绑；设备由客户端绑定后出现在这里。");
+  if (!devices.length) {
+    c.appendChild(el("div", "empty", "账号库里还没有设备。先在桌面端或安卓端的「设备 → ＋」把本机加进来。"));
+  } else {
+    const list = el("div", "devs");
+    devices.slice().sort((a, b) => (b.last_seen || 0) - (a.last_seen || 0)).forEach(d => {
+      const row = el("div", "devrow");
+      const online = d.last_seen && (Date.now() / 1000 - d.last_seen) < 300;
+      const dot = el("span", "dot" + (online ? " on" : ""));
+      row.appendChild(dot);
+      const m = el("div", "m");
+      m.appendChild(el("b", "", d.name || "未命名设备"));
+      m.appendChild(el("small", "", fmtCode(d.device_code) + " · " + (d.platform || "—") +
+        " · " + (d.owner_name || "—") + " · " + (d.last_seen ? "最后在线 " + fmtTime(d.last_seen) : "从未上线")));
+      row.appendChild(m);
+      row.appendChild(el("span", "ch", "›"));
+      row.onclick = () => { state.devId = d.id; state.page = "device"; buildNav(); render(); };
+      list.appendChild(row);
+    });
+    c.appendChild(list);
+  }
+  p.appendChild(c);
 }
 
-/* ---------- 成员 ---------- */
-async function renderUsers(p) {
+/* 设备详情：识别码、来源、授权、解绑 */
+async function renderDeviceDetail(p) {
+  const back = el("button", "back", "");
+  back.appendChild(el("span", "", "‹"));
+  back.appendChild(el("span", "", "返回设备"));
+  back.onclick = () => { state.page = "devices"; state.devId = null; buildNav(); render(); };
+  p.appendChild(back);
+
+  let d = state.devices.find(x => String(x.id) === String(state.devId));
+  if (!d) {
+    const r = await api("/api/admin/devices");
+    state.devices = r.devices || [];
+    d = state.devices.find(x => String(x.id) === String(state.devId));
+    if (!d) { p.appendChild(el("div", "empty", "这台设备不在账号库里了，可能已被解绑。")); return; }
+  }
+
+  const head = el("div", "phead");
+  head.appendChild(el("h2", "", d.name || "未命名设备"));
+  head.appendChild(el("p", "", fmtCode(d.device_code) + " · " + (d.platform || "未知平台") + " · 归属 " + (d.owner_name || "—")));
+  p.appendChild(head);
+
+  const c1 = card("这台设备");
+  c1.appendChild(infoRow("识别码", fmtCode(d.device_code)));
+  c1.appendChild(infoRow("平台", d.platform || "—"));
+  c1.appendChild(infoRow("归属账号", d.owner_name || "—"));
+  c1.appendChild(infoRow("最后在线", d.last_seen ? fmtTime(d.last_seen) : "从未"));
+  c1.appendChild(infoRow("来源 IP", d.last_ip || "—"));
+  c1.appendChild(infoRow("绑定时间", d.created_at ? fmtTime(d.created_at) : "—"));
+  p.appendChild(c1);
+
+  // 授权：这台设备谁能看、能操作、能传文件
+  const c2 = card("谁能连这台设备", "画面、键鼠、文件按权限放行；到期自动失效。");
+  const form = el("div", "row");
+  const un = el("input"); un.placeholder = "给哪个账号（账号名）";
+  const pm = el("select");
+  [["view", "只看画面"], ["view control", "看 + 操作"], ["view control file", "看 + 操作 + 文件"], ["view control file shell", "全部权限"]].forEach(([v, label]) => {
+    const o = el("option"); o.value = v; o.textContent = label; pm.appendChild(o);
+  });
+  const dy = el("input"); dy.type = "number"; dy.min = "0"; dy.value = "0"; dy.placeholder = "有效天数（0=永久）";
+  const ab = el("button", "primary fixed", "加 / 更新");
+  const cellU = el("div"); cellU.appendChild(el("label", "", "账号")); cellU.appendChild(un);
+  const cellP = el("div"); cellP.appendChild(el("label", "", "权限")); cellP.appendChild(pm);
+  const cellD = el("div"); cellD.appendChild(el("label", "", "有效天数")); cellD.appendChild(dy);
+  [cellU, cellP, cellD, ab].forEach(n => form.appendChild(n));
+  c2.appendChild(form);
+  const grantBox = el("div"); grantBox.style.marginTop = "12px";
+  c2.appendChild(grantBox);
+  p.appendChild(c2);
+
+  const loadGrants = async () => {
+    grantBox.innerHTML = "";
+    try {
+      const { grants } = await api("/api/admin/grants?device=" + d.id);
+      if (!grants.length) { grantBox.appendChild(el("div", "empty", "这台设备还没授权给谁，只有归属账号自己能连。")); return; }
+      const rows = grants.map(g => {
+        const del = el("button", "sm danger", "撤销");
+        del.onclick = async () => {
+          try { await api("/api/admin/grants/" + g.id, { method: "DELETE" }); toast("已撤销"); loadGrants(); }
+          catch (e) { toast(e.message, true); }
+        };
+        return [esc(g.username), esc(g.perms), g.expires_at ? fmtTime(g.expires_at) : "永久", del];
+      });
+      grantBox.appendChild(table(["账号", "权限", "到期", "操作"], rows));
+    } catch (e) { grantBox.appendChild(el("div", "empty", "读不到授权：" + e.message)); }
+  };
+  ab.onclick = async () => {
+    if (!un.value.trim()) return toast("要填账号名", true);
+    try {
+      await api("/api/devices/" + d.id + "/grants", { method: "POST", body: { username: un.value.trim(), perms: pm.value, days: Number(dy.value || 0) } });
+      toast("已保存授权"); loadGrants();
+    } catch (e) { toast(e.message, true); }
+  };
+  loadGrants();
+
+  const c3 = card("解绑", "解绑只把设备从账号库里删掉，设备本身还能用，但要重新绑定才会再出现在设备簿里。");
+  const delBtn = el("button", "danger", "从账号库解绑这台设备");
+  delBtn.onclick = async () => {
+    if (!confirm("把「" + (d.name || d.device_code) + "」从账号库删掉？")) return;
+    try {
+      await api("/api/admin/devices/" + d.id, { method: "DELETE" });
+      toast("已解绑"); state.page = "devices"; state.devId = null; buildNav(); render();
+    } catch (e) { toast(e.message, true); }
+  };
+  c3.appendChild(delBtn); p.appendChild(c3);
+}
+
+/* ---------- 账户：成员 ---------- */
+async function renderAccount(p) {
   const { users } = await api("/api/users");
   state.users = users;
-  const c = card("成员", "账号库只有这一份，在你这台飞牛上。别人装了应用也只是连过来，数据不会落到他们机器上。");
 
+  const cForm = card("加一个成员", "建好把口令告他，让他第一次登录后自己改；账号库只有这一份，在你这台飞牛上。");
   const form = el("div", "row");
-  const i1 = el("input"); i1.placeholder = "新账号（3~32 位字母数字下划线点短横）";
+  const i1 = el("input"); i1.placeholder = "新账号（3~32 位字母数字）";
   const i2 = el("input"); i2.type = "password"; i2.placeholder = "初始口令";
-  const s1 = el("select"); ["user", "admin"].forEach(v => { const o = el("option"); o.value = v; o.textContent = v === "admin" ? "管理员" : "普通成员"; s1.appendChild(o); });
+  const s1 = el("select");
+  ["user", "admin"].forEach(v => { const o = el("option"); o.value = v; o.textContent = v === "admin" ? "管理员" : "普通成员"; s1.appendChild(o); });
   const b = el("button", "primary fixed", "建账号");
   b.onclick = async () => {
     try {
@@ -328,9 +539,10 @@ async function renderUsers(p) {
       toast("已创建 " + i1.value.trim()); render();
     } catch (e) { toast(e.message, true); }
   };
-  [i1, i2, s1, b].forEach(n => { n.style.flex = n === b ? "0 0 auto" : "1"; form.appendChild(n); });
-
-  const cForm = card("加一个成员", "建好把口令告他，让他第一次登录后自己改。");
+  const c1 = el("div"); c1.appendChild(el("label", "", "账号")); c1.appendChild(i1);
+  const c2 = el("div"); c2.appendChild(el("label", "", "初始口令")); c2.appendChild(i2);
+  const c3 = el("div"); c3.appendChild(el("label", "", "角色")); c3.appendChild(s1);
+  [c1, c2, c3, b].forEach(n => form.appendChild(n));
   cForm.appendChild(form); p.appendChild(cForm);
 
   const rows = users.map(u => {
@@ -349,177 +561,50 @@ async function renderUsers(p) {
     pwBtn.onclick = async () => {
       const np = prompt("给 " + u.username + " 设新口令（至少 6 位）：");
       if (!np) return;
-      try { await api("/api/users/" + u.id, { method: "PATCH", body: { password: np } }); toast("口令已重置，该账号其它会话请到「会话」里踢掉"); }
+      try { await api("/api/users/" + u.id, { method: "PATCH", body: { password: np } }); toast("口令已重置，该账号旧会话请到「设置 → 登录会话」里踢掉"); }
       catch (e) { toast(e.message, true); }
     };
     const recBtn = el("button", "sm", "补发恢复码");
     recBtn.onclick = async () => {
       if (!confirm("给 " + u.username + " 换一串新恢复码？旧的会立刻作废。")) return;
       try {
-        const r = await api("/api/users/" + u.id + "/recovery", { method: "POST" });
+        const r = await api("/api/admin/users/" + u.id + "/recovery", { method: "POST" });
         prompt("新的恢复码（只显示这一次，请抄给对方）：", r.recovery_code || "");
       } catch (e) { toast(e.message, true); }
     };
+    const me = state.user && state.user.username === u.username;
     act.append(roleBtn, statBtn, pwBtn, recBtn);
     const role = u.role === "admin" ? '<span class="badge g">管理员</span>' : '<span class="badge">成员</span>';
     const st = u.status === "active" ? '<span class="badge g">在用</span>' : '<span class="badge r">已停用</span>';
-    return [esc(u.username), role, st, fmtTime(u.created_at), act];
+    return [esc(u.username) + (me ? ' <span class="badge">我</span>' : ''), role, st, fmtTime(u.created_at), act];
   });
-  const t = rows.length ? table(["账号", "角色", "状态", "创建时间", "操作"], rows) : el("div", "empty", "还没有成员");
-  const cList = card("全部账号（" + users.length + "）");
-  cList.appendChild(t); p.appendChild(cList);
+  const cList = card("全部账号（" + users.length + "）", "停用后该账号所有登录都进不来；重置口令只影响下一次登录。");
+  cList.appendChild(rows.length ? table(["账号", "角色", "状态", "创建时间", "操作"], rows) : el("div", "empty", "还没有成员"));
+  p.appendChild(cList);
 }
 
-/* ---------- 设备 ---------- */
-async function renderDevices(p) {
-  const { devices } = await api("/api/admin/devices");
-  state.devices = devices;
-  const rows = devices.map(d => {
-    const del = el("button", "sm danger", "解绑");
-    del.onclick = async () => {
-      if (!confirm("把这台设备从账号库里删掉？设备本身还能用，但要重新绑定才能出现在设备簿里。")) return;
-      try { await api("/api/admin/devices/" + d.id, { method: "DELETE" }); toast("已解绑"); render(); }
-      catch (e) { toast(e.message, true); }
-    };
-    const grant = el("button", "sm", "授权");
-    grant.onclick = () => { state.tab = "grants"; buildTabs(); render(); };
-    const act = el("div", "row"); act.style.gap = "6px"; act.append(grant, del);
-    return [esc(d.name || "未命名设备"), '<code>' + esc(d.device_code) + '</code>', esc(d.platform || "—"),
-            esc(d.owner_name || "—"), d.last_seen ? fmtTime(d.last_seen) : "从未", esc(d.last_ip || "—"), act];
-  });
-  const t = rows.length ? table(["名称", "识别码", "平台", "归属", "最后在线", "来源 IP", "操作"], rows) : el("div", "empty", "账号库里还没有设备");
-  const c = card("全部设备（" + devices.length + "）", "设备簿由这台节点统一管，别人的机器上只是客户端，数据不落地。");
-  c.appendChild(t); p.appendChild(c);
-}
-
-/* ---------- 授权 ---------- */
-async function renderGrants(p) {
-  const { devices } = await api("/api/admin/devices");
-  const c = card("按设备看授权", "决定哪个账号能看画面、能操作键鼠、能传文件。");
-  const sel = el("select");
-  const opt0 = el("option"); opt0.value = ""; opt0.textContent = "选一台设备…"; sel.appendChild(opt0);
-  devices.forEach(d => { const o = el("option"); o.value = d.id; o.textContent = d.name + " · " + d.device_code; sel.appendChild(o); });
-  const box = el("div"); box.style.marginTop = "12px";
-
-  sel.onchange = async () => {
-    box.innerHTML = "";
-    if (!sel.value) return;
-    const { grants } = await api("/api/admin/grants?device=" + sel.value);
-    const form = el("div", "row");
-    const un = el("input"); un.placeholder = "给哪个账号";
-    const pm = el("select"); [["view","只看画面"],["view control","看 + 操作"],["view control file","看 + 操作 + 文件"],["view control file shell","全部权限"]].forEach(([v, label]) => { const o = el("option"); o.value = v; o.textContent = label; pm.appendChild(o); });
-    const dy = el("input"); dy.type = "number"; dy.min = "0"; dy.value = "0"; dy.placeholder = "有效天数（0=永久）";
-    const ab = el("button", "primary", "加 / 更新");
-    ab.onclick = async () => {
-      try {
-        await api("/api/devices/" + sel.value + "/grants", { method: "POST", body: { username: un.value.trim(), perms: pm.value, days: Number(dy.value || 0) } });
-        toast("已保存授权"); sel.onchange();
-      } catch (e) { toast(e.message, true); }
-    };
-    [un, pm, dy, ab].forEach(n => form.appendChild(n));
-    box.appendChild(form);
-
-    const rows = grants.map(g => {
-      const del = el("button", "sm danger", "撤销");
-      del.onclick = async () => {
-        try { await api("/api/admin/grants/" + g.id, { method: "DELETE" }); toast("已撤销"); sel.onchange(); }
-        catch (e) { toast(e.message, true); }
-      };
-      return [esc(g.username), esc(g.perms), g.expires_at ? fmtTime(g.expires_at) : "永久", del];
-    });
-    box.appendChild(rows.length ? table(["账号", "权限", "到期", "操作"], rows) : el("div", "empty", "这台设备还没授权给谁"));
-  };
-  c.appendChild(sel); c.appendChild(box); p.appendChild(c);
-}
-
-/* ---------- 会话 ---------- */
-async function renderSessions(p) {
-  const { sessions, now } = await api("/api/admin/sessions?limit=200");
-  const rows = sessions.map(s => {
-    const dead = s.revoked_at || s.expires_at < now;
-    const st = s.revoked_at ? '<span class="badge r">已踢</span>' : s.expires_at < now ? '<span class="badge o">已过期</span>' : '<span class="badge g">在线</span>';
-    const act = el("div");
-    if (!dead) {
-      const k = el("button", "sm danger", "踢下线");
-      k.onclick = async () => {
-        try { await api("/api/admin/sessions/" + s.id, { method: "DELETE" }); toast("已踢下线"); render(); }
-        catch (e) { toast(e.message, true); }
-      };
-      act.appendChild(k);
-    }
-    return [esc(s.username || "—"), esc(s.client || "—"), fmtTime(s.created_at), fmtTime(s.expires_at), st, act];
-  });
-  const t = rows.length ? table(["账号", "客户端", "登录时间", "到期", "状态", "操作"], rows) : el("div", "empty", "还没有登录会话");
-  const c = card("登录会话", "令牌只存 SHA-256；这里能踢掉任何一条，包括别人丢了的手机。");
-  c.appendChild(t); p.appendChild(c);
-}
-
-/* ---------- 审计 ---------- */
-async function renderAudit(p) {
-  const { audit } = await api("/api/audit?limit=200");
-  const rows = audit.map(a => [fmtTime(a.at), esc(a.action), esc(a.target || "—"), esc(a.ip || "—"), esc(a.detail || "")]);
-  const t = rows.length ? table(["时间", "动作", "对象", "来源", "细节"], rows) : el("div", "empty", "暂无记录");
-  const c = card("审计（最近 200 条）", "登录、绑定、授权、改设置、备份都会记一条。");
-  c.appendChild(t); p.appendChild(c);
-}
-
-/* ---------- 数据 ---------- */
-async function renderData(p) {
-  const o = await api("/api/admin/overview");
-  const c1 = card("账号库", "SQLite 单文件，备份就是一致性快照（VACUUM INTO），不影响在线读写。");
-  const g = el("div", "grid g4");
-  g.appendChild(kvBox("文件", o.db_path, true));
-  g.appendChild(kvBox("大小", fmtSize(o.db_size)));
-  g.appendChild(kvBox("成员", (o.stats && o.stats.users) || 0));
-  g.appendChild(kvBox("审计", o.audit || 0));
-  c1.appendChild(g);
-
-  const bar = el("div", "row"); bar.style.marginTop = "14px";
-  const mk = el("button", "primary fixed", "立刻备份");
-  const pg = el("button", "fixed", "清理过期数据");
-  mk.onclick = async () => {
-    try { const r = await api("/api/admin/backups", { method: "POST" }); toast("已备份 " + r.name + "（" + fmtSize(r.size) + "）"); render(); }
-    catch (e) { toast(e.message, true); }
-  };
-  pg.onclick = async () => {
-    try { const r = await api("/api/admin/purge", { method: "POST" }); toast("已清理，裁剪审计 " + (r.audit_trimmed || 0) + " 条"); render(); }
-    catch (e) { toast(e.message, true); }
-  };
-  bar.append(mk, pg); c1.appendChild(bar);
-  p.appendChild(c1);
-
-  const { backups } = await api("/api/admin/backups");
-  const rows = backups.map(b => {
-    const dl = el("a", "sm", "下载");
-    dl.href = "/api/admin/backups/" + encodeURIComponent(b.name);
-    dl.style.cssText = "padding:5px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;display:inline-block";
-    return [esc(b.name), fmtSize(b.size), fmtTime(b.mtime), dl];
-  });
-  const c2 = card("备份（" + backups.length + "）", "备份放在账号库同级的 backups/ 目录，重装应用也不丢。");
-  c2.appendChild(rows.length ? table(["文件", "大小", "时间", "下载"], rows) : el("div", "empty", "还没有备份"));
-  p.appendChild(c2);
-}
-
-/* ---------- 设置 ---------- */
+/* ---------- 设置：节点、数据、会话、审计、关于 ---------- */
 async function renderSettings(p) {
+  if (state.mode === "member") return await renderMemberSettings(p);
+
   const { settings } = await api("/api/admin/settings");
   const c1 = card("节点设置", "只影响这台节点本身。");
-  const row = el("div", "row");
   const nameI = el("input"); nameI.value = settings.node_name || ""; nameI.placeholder = "节点名，如 家里的飞牛";
   const keepI = el("input"); keepI.type = "number"; keepI.min = "100"; keepI.value = settings.audit_keep || "5000";
-  const save = el("button", "primary fixed", "保存");
   const cellName = el("div"); cellName.appendChild(el("label", "", "节点名")); cellName.appendChild(nameI);
   const cellKeep = el("div"); cellKeep.appendChild(el("label", "", "审计保留条数")); cellKeep.appendChild(keepI);
   const cellSign = el("div");
+  cellSign.style.flex = "1.6";
   cellSign.appendChild(el("label", "", "自助注册"));
   const signSel = el("select");
   [["0", "关闭：只有管理员能建号"], ["1", "开放：谁都能自己注册（建出来是普通成员）"]].forEach(([v, t]) => {
     const o = el("option"); o.value = v; o.textContent = t; signSel.appendChild(o);
   });
-  // 没设过就是默认开着，别显示成关闭
   const curSign = (settings.allow_signup == null || settings.allow_signup === "") ? "1" : String(settings.allow_signup);
   signSel.value = (curSign === "1" || curSign === "true") ? "1" : "0";
   cellSign.appendChild(signSel);
+  const save = el("button", "primary fixed", "保存");
+  const row = el("div", "row");
   [cellName, cellKeep, cellSign, save].forEach(n => row.appendChild(n));
   c1.appendChild(row);
   c1.appendChild(el("p", "hint", "「清理过期数据」时只保留最近这么多条审计，最少 100。自助注册关掉后，桌面端/安卓端的「注册」会提示联系管理员。"));
@@ -548,9 +633,80 @@ async function renderSettings(p) {
   const r2 = el("div", "row"); [pw1, pw2, b2].forEach(n => r2.appendChild(n));
   c2.appendChild(r2); p.appendChild(c2);
 
-  const c3 = card("忘记口令怎么办", "命令行兜底，不需要登录：");
-  const pre = el("div"); pre.innerHTML = '<code>yunremote-account -db /vol3/@appdata/yunremote/data/account.db -reset-admin admin:新口令</code>';
-  c3.appendChild(pre); p.appendChild(c3);
+  // 数据：账号库、备份、清理
+  const o = await api("/api/admin/overview");
+  const c3 = card("账号库与备份", "SQLite 单文件，备份就是一致性快照，不影响在线读写。");
+  const g = el("div", "grid g4");
+  g.appendChild(kvBox("文件", o.db_path, true));
+  g.appendChild(kvBox("大小", fmtSize(o.db_size)));
+  g.appendChild(kvBox("成员", (o.stats && o.stats.users) || 0));
+  g.appendChild(kvBox("审计", o.audit || 0));
+  c3.appendChild(g);
+  const bar = el("div", "row"); bar.style.marginTop = "14px";
+  const mk = el("button", "primary fixed", "立刻备份");
+  const pg = el("button", "fixed", "清理过期数据");
+  mk.onclick = async () => {
+    try { const r = await api("/api/admin/backups", { method: "POST" }); toast("已备份 " + r.name + "（" + fmtSize(r.size) + "）"); render(); }
+    catch (e) { toast(e.message, true); }
+  };
+  pg.onclick = async () => {
+    try { const r = await api("/api/admin/purge", { method: "POST" }); toast("已清理，裁剪审计 " + (r.audit_trimmed || 0) + " 条"); render(); }
+    catch (e) { toast(e.message, true); }
+  };
+  bar.append(mk, pg); c3.appendChild(bar); p.appendChild(c3);
+
+  const { backups } = await api("/api/admin/backups");
+  const c4 = card("备份（" + backups.length + "）", "备份放在账号库同级的 backups/ 目录，重装应用也不丢。");
+  if (!backups.length) {
+    c4.appendChild(el("div", "empty", "还没有备份"));
+  } else {
+    const rows = backups.map(b => {
+      const dl = el("a", "sm", "下载");
+      dl.href = "/api/admin/backups/" + encodeURIComponent(b.name);
+      dl.style.cssText = "padding:5px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;display:inline-block";
+      return [esc(b.name), fmtSize(b.size), fmtTime(b.mtime), dl];
+    });
+    c4.appendChild(table(["文件", "大小", "时间", "下载"], rows));
+  }
+  p.appendChild(c4);
+
+  // 登录会话
+  const se = await api("/api/admin/sessions?limit=200");
+  const srows = (se.sessions || []).map(s => {
+    const dead = s.revoked_at || s.expires_at < se.now;
+    const st = s.revoked_at ? '<span class="badge r">已踢</span>' : s.expires_at < se.now ? '<span class="badge o">已过期</span>' : '<span class="badge g">在线</span>';
+    const act = el("div");
+    if (!dead) {
+      const k = el("button", "sm danger", "踢下线");
+      k.onclick = async () => {
+        try { await api("/api/admin/sessions/" + s.id, { method: "DELETE" }); toast("已踢下线"); render(); }
+        catch (e) { toast(e.message, true); }
+      };
+      act.appendChild(k);
+    }
+    return [esc(s.username || "—"), esc(s.client || "—"), fmtTime(s.created_at), fmtTime(s.expires_at), st, act];
+  });
+  const c5 = card("登录会话", "令牌只存 SHA-256；这里能踢掉任何一条，包括别人丢了的手机。");
+  c5.appendChild(srows.length ? table(["账号", "客户端", "登录时间", "到期", "状态", "操作"], srows) : el("div", "empty", "还没有登录会话"));
+  p.appendChild(c5);
+
+  // 审计
+  const { audit } = await api("/api/audit?limit=200");
+  const arows = (audit || []).map(a => [fmtTime(a.at), esc(a.action), esc(a.target || "—"), esc(a.ip || "—"), esc(a.detail || "")]);
+  const c6 = card("审计（最近 200 条）", "登录、绑定、授权、改设置、备份都会记一条。");
+  c6.appendChild(arows.length ? table(["时间", "动作", "对象", "来源", "细节"], arows) : el("div", "empty", "暂无记录"));
+  p.appendChild(c6);
+
+  // 关于
+  const c7 = card("关于", "自托管的远程控制与内网穿透，数据在你自己家里。");
+  c7.appendChild(infoRow("软件", "雲远程 · 节点管理台"));
+  c7.appendChild(infoRow("版本", "v" + (state.ver || "—")));
+  c7.appendChild(infoRow("作者", "雲晔"));
+  c7.appendChild(infoRow("开源", "github.com/yunye88/yunremote · AGPL-3.0"));
+  const tip = el("div"); tip.className = "hint"; tip.style.margin = "12px 0 0";
+  tip.innerHTML = "忘记管理员口令时可以走命令行兜底（不需要登录）：<br><code>yunremote-account -db /vol3/@appdata/yunremote/data/account.db -reset-admin admin:新口令</code>";
+  c7.appendChild(tip);
+  p.appendChild(c7);
 }
 
 /* ---------- 成员节点视图 ---------- */
@@ -559,12 +715,15 @@ async function renderMember(p) {
   const c1 = card("这是一台成员节点", "用户数据不在本机：账号、设备、授权、会话都存在主节点的飞牛上。这里只调本机基础参数。");
   const g = el("div", "grid g4");
   g.appendChild(kvBox("角色", "成员节点"));
-  g.appendChild(kvBox("版本", o.version));
-  g.appendChild(kvBox("运行时长", fmtDur(o.uptime)));
+  g.appendChild(kvBox("版本", "v" + o.version));
+  g.appendChild(kvBox("运行", fmtDur(o.uptime)));
   g.appendChild(kvBox("主节点", o.master || "未配置", true));
   c1.appendChild(g); p.appendChild(c1);
+  p.appendChild(memberLinkCard(o));
+}
 
-  const c2 = card("连接主节点");
+function memberLinkCard(o) {
+  const c2 = card("连接主节点", "内网填内网地址，外网填子域名；保存立即生效。");
   const mi = el("input"); mi.value = o.settings.master_url || o.master || ""; mi.placeholder = "https://nas00.cn:8443";
   const ni = el("input"); ni.value = o.settings.node_name || ""; ni.placeholder = "这台节点的名字";
   const b = el("button", "primary", "保存");
@@ -575,7 +734,19 @@ async function renderMember(p) {
   const r1 = el("div"); r1.appendChild(el("label", "", "主节点地址")); r1.appendChild(mi);
   const r2 = el("div"); r2.appendChild(el("label", "", "节点名")); r2.appendChild(ni);
   const r3 = el("div", "row"); r3.style.marginTop = "8px"; r3.appendChild(b);
-  c2.append(r1, r2, r3); p.appendChild(c2);
+  c2.append(r1, r2, r3);
+  return c2;
+}
+
+async function renderMemberSettings(p) {
+  const o = await api("/api/member/overview");
+  p.appendChild(memberLinkCard(o));
+  const c = card("关于", "成员节点只转发，不落用户数据。");
+  c.appendChild(infoRow("软件", "雲远程 · 节点管理台"));
+  c.appendChild(infoRow("版本", "v" + (state.ver || "—")));
+  c.appendChild(infoRow("作者", "雲晔"));
+  c.appendChild(infoRow("开源", "github.com/yunye88/yunremote · AGPL-3.0"));
+  p.appendChild(c);
 }
 
 boot();
