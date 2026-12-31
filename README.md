@@ -130,6 +130,16 @@ sudo appcenter-cli install-fpk yunremote-5.0.0.fpk -v 3
 sudo appcenter-cli start yunremote
 ```
 
+**装哪种包，先想清楚这台机器是主节点还是节点**
+
+| | 节点版（Release 里给的就是这个） | 主节点版（自己打，`dist-private/`） |
+|---|---|---|
+| 账号数据 | 不在本机，全部转给主节点 | 账号库、成员、授权、会话、审计都在本机 |
+| 管理台 | 只有「节点 / 设置」两格 | 全部页签，能管所有数据 |
+| 必填项 | 管理台里填「主节点地址」，不填则登录、注册一律返回 502「这台节点还没配主节点地址」 | 不用填，自己就是主节点 |
+
+主节点版用 `python tools/gen_fpk.py --edition=master` 打（产物落在 `dist-private/`，不发布到 GitHub）；`--edition` 影响的是包里的 `ACCOUNT_MODE` 默认值（`master` / `member`）。装错包不用重来：应用数据都在 `/vol3/@appdata/yunremote`，换包 `uninstall` 再 `install-fpk` 会保留账号库、设备与授权（升级前先 `tar czf` 备一份更稳）。
+
 > 两条实测坑：① 应用中心会按 `appname` 创建一个同名系统用户，如果这台机器以前手工建过 `yunremote` 用户（老的手工部署），安装会报 `10150`，先 `sudo userdel yunremote` 再装。② 同一个版本号重装时 `install-fpk` 会直接返回"已安装"不覆盖，要换新包必须先 `appcenter-cli uninstall yunremote`（应用数据在 `@appdata` 里会留着）。
 
 ### Android
