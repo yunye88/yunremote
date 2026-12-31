@@ -44,7 +44,7 @@ type Status struct {
 
 var (
 	startedAt = time.Now()
-	version   = "5.2.1"
+	version   = "5.3.0"
 	cfgPath   = flag.String("config", "config.json", "配置文件路径")
 	openAfter = flag.Bool("open", false, "启动后自动打开浏览器面板")
 	cfg       Config

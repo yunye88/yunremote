@@ -132,6 +132,13 @@ func serveScreen(st io.ReadWriteCloser, log func(string, ...any)) {
 	var prevW, prevH int
 	var lastSent time.Time
 	var lastJPG []byte
+	// 编码器跟着「宽度 + 质量」走：Adapt 降档会换尺寸，ffmpeg 那一路是启动参数定尺寸的，得重建进程。
+	var enc *frameEncoder
+	defer func() {
+		if enc != nil {
+			enc.close()
+		}
+	}()
 	for {
 		begin := time.Now()
 		img, grabErr := grabScreen(h.Monitor)
@@ -179,7 +186,15 @@ func serveScreen(st io.ReadWriteCloser, log func(string, ...any)) {
 			<-tk.C
 			continue
 		}
-		jpg, encErr := encodeJPEG(frame, level.Quality)
+		fw, fh := frame.Bounds().Dx(), frame.Bounds().Dy()
+		if enc == nil || enc.w != fw || enc.h != fh || enc.q != level.Quality {
+			if enc != nil {
+				enc.close()
+			}
+			enc = newFrameEncoder(fw, fh, level.Quality)
+			logf(log, "远控：画面编码器用 %s（%d×%d 质量 %d）", enc.kind(), fw, fh, level.Quality)
+		}
+		jpg, encErr := enc.encode(frame)
 		if encErr != nil {
 			logf(log, "远控：编码失败 %v", encErr)
 			return

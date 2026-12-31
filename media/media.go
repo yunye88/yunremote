@@ -46,7 +46,17 @@ type Request struct {
 	Monitor  int      `json:"mon,omitempty"`    // 第几块屏，从 0 起
 	Audio    bool     `json:"audio,omitempty"`  // 是否带远程声音
 	AudioDev string   `json:"audio_dev,omitempty"`
+
+	// Raw 输出裸流而不是 fMP4 分片：
+	//   ""        = fMP4（浏览器 MediaSource 播）
+	//   "annexb"  = 裸 H.264 Annex-B，交给手机原生 MediaCodec 硬解
+	// 为什么要它：手机上没有 MediaSource，但它有为视频而生的硬解码器；
+	// 把 fMP4 拆开喂解码器等于在手机上又实现一遍 MP4 解析，不如直接给 Annex-B。
+	Raw string `json:"raw,omitempty"`
 }
+
+// rawAnnexB 这次是不是要裸流。
+func (r *Request) rawAnnexB() bool { return strings.EqualFold(strings.TrimSpace(r.Raw), "annexb") }
 
 // Reply 被控端答复：协商结果与服务端实际参数。
 type Reply struct {
@@ -61,6 +71,7 @@ type Reply struct {
 	FPS     int    `json:"fps,omitempty"`
 	Bitrate int    `json:"bitrate,omitempty"`
 	Audio   string `json:"audio,omitempty"` // aac / none
+	Raw     string `json:"raw,omitempty"`   // annexb 表示这是裸 H.264（不是 fMP4）
 }
 
 // normalize 把参数收进合理范围。
@@ -179,6 +190,12 @@ func serveMedia(st io.ReadWriteCloser, log func(string, ...any)) {
 		return
 	}
 	req.normalize()
+	if req.rawAnnexB() {
+		// 裸流只做 H.264：手机的 MediaCodec 里 avc 支持最普遍，H.265 老机型不一定有，
+		// 而这条路本来是给手机用的，所以不走协商、直接钉死。
+		req.Codec = "h264"
+		req.Accept = []string{"h264"}
+	}
 
 	caps := Probe(false)
 	if caps.FFmpeg == "" {
@@ -212,6 +229,10 @@ func serveMedia(st io.ReadWriteCloser, log func(string, ...any)) {
 	w, h := encodeSize(req, mon)
 	rep := Reply{OK: true, Codec: cc.Codec, Encoder: cc.Encoder, HW: cc.HW, MIME: MIME(cc.Codec),
 		Width: w, Height: h, FPS: req.FPS, Bitrate: req.Bitrate}
+	if req.rawAnnexB() {
+		rep.Raw = "annexb"
+		rep.MIME = "video/h264"
+	}
 	if req.Audio && req.AudioDev != "" {
 		rep.Audio = "aac"
 	} else {
@@ -220,8 +241,12 @@ func serveMedia(st io.ReadWriteCloser, log func(string, ...any)) {
 	if err := writeReply(st, rep); err != nil {
 		return
 	}
-	logf(log, "远控媒体：开始推流 %s/%s %dx%d@%dfps %dkbps 第 %d 块屏",
-		cc.Codec, cc.Encoder, w, h, req.FPS, req.Bitrate, req.Monitor+1)
+	kind := "fMP4"
+	if rep.Raw != "" {
+		kind = "裸 H.264"
+	}
+	logf(log, "远控媒体：开始推流 %s/%s %dx%d@%dfps %dkbps 第 %d 块屏（%s）",
+		cc.Codec, cc.Encoder, w, h, req.FPS, req.Bitrate, req.Monitor+1, kind)
 
 	// 主控端关页面时，通道那头会读失败；用一条 goroutine 盯住，好及时杀掉 ffmpeg。
 	done := make(chan struct{})
@@ -274,6 +299,12 @@ func writeReply(w io.Writer, rep Reply) error {
 func startFFmpeg(ff string, req Request, cc CodecCap, mon *rd.Monitor) (*execCmd, *strings.Builder, error) {
 	args := []string{"-hide_banner", "-loglevel", "warning", "-nostdin"}
 
+	// 裸 H.264 没有音轨容器，直接忽略音频，避免 ffmpeg 因为「-f h264 不支持音频」退出
+	raw := req.rawAnnexB()
+	if raw {
+		req.Audio = false
+	}
+
 	// 输入：屏幕（gdigrab 是设备，必须先声明 -f gdigrab 再给 -i desktop）
 	args = append(args, "-f", "gdigrab")
 	if mon != nil && (mon.X != 0 || mon.Y != 0 || mon.W > 0) {
@@ -324,6 +355,33 @@ func startFFmpeg(ff string, req Request, cc CodecCap, mon *rd.Monitor) (*execCmd
 		args = append(args, "-vf", fmt.Sprintf("scale=%d:-2:flags=fast_bilinear", req.MaxWidth))
 	}
 	args = append(args, "-pix_fmt", "yuv420p", "-g", strconv.Itoa(maxInt(req.FPS, 1)))
+	if raw {
+		// 手机硬解的三个要求：
+		//   1. 关键帧要密——一秒一个 IDR，客户端中途接入最多等一秒就出画面，不用重发整条流；
+		//   2. 不许 B 帧——B 帧要攒够后续帧才能输出，等于给每一帧都加了一帧的排队延迟；
+		//   3. 别用 CBR——远控画面绝大多数时间是静止的，CBR 会把 3 Mbps 一直灌满，
+		//      手机走 4G 就是白烧流量。实测同一块静态桌面：CBR 3M 是 342 KB/s，
+		//      质量模式（nvenc cq27 / x264 crf26）只有 23~36 KB/s，差了十倍。
+		// 各编码器表达这三件事的参数名不一样，写错会直接 Unrecognized option 退出，必须分支。
+		g := strconv.Itoa(maxInt(req.FPS, 1))
+		if cc.Codec == "h264" {
+			args = append(args, "-profile:v", "main")
+		}
+		switch {
+		case strings.HasSuffix(cc.Encoder, "_nvenc"):
+			args = append(args, "-rc", "vbr", "-cq", "27", "-b:v", "0",
+				"-maxrate", fmt.Sprintf("%dk", br), "-bufsize", fmt.Sprintf("%dk", br*2),
+				"-g", g, "-forced-idr", "1", "-bf", "0")
+		case strings.HasSuffix(cc.Encoder, "_qsv"):
+			args = append(args, "-global_quality", "27", "-g", g)
+		case strings.HasSuffix(cc.Encoder, "_amf"):
+			args = append(args, "-rc", "vbr_peak", "-qp_i", "26", "-qp_p", "28", "-g", g)
+		default: // libx264
+			args = append(args, "-crf", "26",
+				"-maxrate", fmt.Sprintf("%dk", br), "-bufsize", fmt.Sprintf("%dk", br*2),
+				"-g", g, "-keyint_min", g, "-sc_threshold", "0", "-bf", "0")
+		}
+	}
 	if cc.Codec == "h265" {
 		args = append(args, "-tag:v", "hvc1")
 	}
@@ -336,11 +394,17 @@ func startFFmpeg(ff string, req Request, cc CodecCap, mon *rd.Monitor) (*execCmd
 	}
 
 	// 输出：可增量播放的 fMP4，分片 100ms，方便浏览器边收边播
-	args = append(args,
-		"-movflags", "+frag_keyframe+empty_moov+default_base_moof+omit_tfhd_offset",
-		"-frag_duration", "100000",
-		"-flush_packets", "1",
-		"-f", "mp4", "pipe:1")
+	if raw {
+		// 裸 H.264（Annex-B）：不封装、每包立刻刷出去，
+		// 手机拿到就是「SPS/PPS + IDR」打头的连续 NAL，切一切就能直接喂 MediaCodec。
+		args = append(args, "-flush_packets", "1", "-f", "h264", "pipe:1")
+	} else {
+		args = append(args,
+			"-movflags", "+frag_keyframe+empty_moov+default_base_moof+omit_tfhd_offset",
+			"-frag_duration", "100000",
+			"-flush_packets", "1",
+			"-f", "mp4", "pipe:1")
+	}
 
 	c, err := newFF(ff, args)
 	if err != nil {

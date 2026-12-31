@@ -2,17 +2,21 @@ package com.yunremote.controller;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.DialogInterface;
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -20,27 +24,49 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.BufferedInputStream;
+import com.yunremote.rd.FrameDecoder;
+import com.yunremote.rd.Gesture;
+import com.yunremote.rd.H264Channel;
+import com.yunremote.rd.InputChannel;
+import com.yunremote.rd.ScreenStream;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Locale;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 远控画面页：全原生。
+ * 远控画面页：这一页只当「壳」——摆界面、装配模块、把各模块的回报翻成人话。
  *
- * 画面走电脑端的 /api/rd/stream（MJPEG，一路长连接），这里自己解 multipart、自己解 JPEG、
- * 自己映射触摸坐标，不塞 WebView、不打开浏览器。键鼠事件发 /api/rd/input。
+ * 真正的能力都挂在下面五个可替换的模块上（com.yunremote.rd）：
+ *   H264Channel   拉裸 H.264 长连接 → 切 NAL → 手机硬解 → 直接画进 Surface（首选）
+ *   ScreenStream  拉 MJPEG 长连接、切帧（电脑端没有 ffmpeg 或硬解不可用时的兼容路）
+ *   FrameDecoder  JPEG 解码 + 位图复用池（RGB_565）
+ *   InputChannel  键鼠事件合并发送
+ *   Gesture       触摸坐标 → 电脑坐标
+ * 两条画面路共用同一个壳：选哪一条由 mode 决定，界面上的顶栏、工具条、提示条完全不变。
  */
 public class RemoteActivity extends Activity {
 
-    private static final int QUEUE = 6;
+    /** 画面模式：先试硬解，不行再退回 MJPEG。 */
+    private static final int MODE_AUTO = 0;
+    private static final int MODE_H264 = 1;
+    private static final int MODE_MJPEG = 2;
+
+    /** 电脑端画面上限：它自己最多 3840，手机端没必要超过 1920。 */
+    private static final int MAX_W = 1920;
+    private static final int MIN_W = 480;
+    private static final int QUALITY = 68;
+    private static final int FPS = 15;
+    /** 硬解这条路：解码不费 CPU，帧率给足；码率交给电脑端按质量模式自适应。 */
+    private static final int H264_FPS = 30;
+    private static final int H264_BITRATE = 2600;
 
     private String host;
-    private int port = 8899;
+    private int port = LanScanner.PORT;
     private String code;
     private String name;
     private boolean inputOn = true;
@@ -49,20 +75,35 @@ public class RemoteActivity extends Activity {
     private TextView status;
     private TextView hint;
     private TextView retry;
-    private String lastInputWarn;
+    private LinearLayout topBar;
+    private LinearLayout tools;
+    private Bitmap shown;
+    private String lastStatusText;
 
+    // 硬解用的画面容器：Surface 上直接显示解码结果，容器只负责按视频宽高比裁剪黑边
+    private FitBox stage;
+    private SurfaceView surfaceView;
+    private volatile Surface surface;
+    private volatile int mode = MODE_AUTO;
+    /** surface 还没建好时先把「要开画面」这件事记住，等回调来了再开，不然硬解一定失败。 */
+    private volatile boolean wantStream = false;
+
+    // 代际：每次重连 +1，旧流线程看到自己不是当代就收工，绝不和新流抢着解码
+    private final AtomicInteger gen = new AtomicInteger(0);
     private volatile boolean alive = true;
     private volatile int bw = 0, bh = 0;
-    private volatile float lastNx = 0.5f, lastNy = 0.5f;
-    private volatile long lastMoveAt = 0;
     private boolean rightBtn = false;
     private volatile int failCount = 0;
-    private volatile long lastPostWarnAt = 0;
     private volatile boolean lockHintOn = false;
+    private volatile boolean reconnectQueued = false;
 
-    private final LinkedBlockingQueue<String> outbox = new LinkedBlockingQueue<String>(QUEUE);
-    private final java.util.concurrent.atomic.AtomicBoolean uiPending =
-            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private int seen = 0;
+    private long tickAt = System.currentTimeMillis();
+
+    private final FrameDecoder decoder = new FrameDecoder();
+    private Gesture gesture;
+    private InputChannel input;
+    private final AtomicBoolean uiPending = new AtomicBoolean(false);
 
     @Override
     protected void onCreate(Bundle b) {
@@ -80,21 +121,24 @@ public class RemoteActivity extends Activity {
         }
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        getWindow().setStatusBarColor(Color.BLACK);
-        getWindow().setNavigationBarColor(Color.BLACK);
         immersive();
 
+        gesture = new Gesture(false, 30);
+        input = new InputChannel(inputUrl(), new InputChannel.Warn() {
+            public void warn(String msg) {
+                RemoteActivity.this.warn(msg);
+            }
+        });
+
         build();
-        startSender();
-        startStream();
+        if (inputOn) input.start();
+        runStream();
         startLockWatch();
     }
 
     /**
      * 隔几秒问一次电脑端有没有锁屏。
      * 锁屏时抓屏受限：画面会冻住、点屏幕也不会有反应，用户只会觉得「这软件坏了」。
-     * 与其让他猜，不如直接在这里说清楚。
      */
     private void startLockWatch() {
         final android.os.Handler h = new android.os.Handler(getMainLooper());
@@ -147,7 +191,11 @@ public class RemoteActivity extends Activity {
     }
 
     private void immersive() {
-        View dv = getWindow().getDecorView();
+        android.view.Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        View dv = w.getDecorView();
         dv.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
@@ -156,8 +204,37 @@ public class RemoteActivity extends Activity {
     @Override
     protected void onDestroy() {
         alive = false;
+        gen.incrementAndGet();
+        if (input != null) input.stop();
         if (screen != null) screen.setImageBitmap(null);
+        if (shown != null) {
+            shown.recycle();
+            shown = null;
+        }
+        surface = null;
+        decoder.reset();
         super.onDestroy();
+    }
+
+    /** 转屏：像素比变了，按新视口重开一路流，画面才不会被放大糊掉。 */
+    @Override
+    public void onConfigurationChanged(Configuration nc) {
+        super.onConfigurationChanged(nc);
+        if (!alive || screen == null) return;
+        screen.postDelayed(new Runnable() {
+            public void run() {
+                if (!alive) return;
+                failCount = 0;
+                if (retry != null) retry.setVisibility(View.GONE);
+                if (status != null) {
+                    status.setText("正在按新屏幕取画面…");
+                    status.setTextColor(0xFF9DB0C7);
+                }
+                lastStatusText = null;
+                decoder.reset();
+                restart();
+            }
+        }, 320);
     }
 
     // ---------------- 界面 ----------------
@@ -177,59 +254,109 @@ public class RemoteActivity extends Activity {
         root.addView(screen, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 顶栏：返回 + 名字 + 状态
-        LinearLayout top = Ui.row(this);
-        top.setBackground(Ui.round(0xB3000000, Ui.dp(this, 18), 0, 0));
-        int p = Ui.dp(this, 12);
-        top.setPadding(p, Ui.dp(this, 8), p, Ui.dp(this, 8));
+        // 硬解的画面：MediaCodec 直接往 Surface 里画，解码结果一个字节都不进 Java 堆。
+        // 外层的 FitBox 只干一件事——按视频宽高比算自己的尺寸，免得画面被拉伸变形。
+        // 两种模式的触摸都走同一个 touch()，坐标算法也一致。
+        //
+        // 这里必须是 VISIBLE：GONE 的 View 不参与测量布局，SurfaceView 就拿不到 Surface，
+        // surfaceCreated 永远不触发——那就成了「一直连接中、服务端一条日志都没有」。
+        // 看不见是靠 FitBox 在 aspect=0 时把自己量成 1×1 实现的。
+        stage = new FitBox(this);
+        stage.setVisibility(View.VISIBLE);
+        stage.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View v, MotionEvent e) {
+                return touch(v, e);
+            }
+        });
+        surfaceView = new SurfaceView(this);
+        stage.addView(surfaceView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
+            public void surfaceCreated(SurfaceHolder h) {
+                surface = h.getSurface();
+                if (alive && mode != MODE_MJPEG) runStream();
+            }
+
+            public void surfaceChanged(SurfaceHolder h, int fmt, int w, int h2) {
+                surface = h.getSurface();
+            }
+
+            public void surfaceDestroyed(SurfaceHolder h) {
+                surface = null;
+                // Surface 没了，硬解的流必须停：继续往一块已销毁的 Surface 上画会直接崩
+                if (mode == MODE_H264) {
+                    mode = MODE_AUTO;
+                    gen.incrementAndGet();
+                }
+            }
+        });
+        root.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        // 顶栏：返回 · 名字（居中）· 状态
+        topBar = Ui.row(this);
+        topBar.setBackground(Ui.round(0xB3000000, Ui.dp(this, 18), 0, 0));
+        int p = Ui.dp(this, 10);
+        topBar.setPadding(p, Ui.dp(this, 8), p, Ui.dp(this, 8));
 
         TextView back = Ui.label(this, "‹", 24f, 0xFFFFFFFF, false);
         back.setGravity(Gravity.CENTER);
-        back.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 10), 0);
+        back.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
         back.setClickable(true);
         back.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 finish();
             }
         });
-        top.addView(back);
+        topBar.addView(back);
 
         LinearLayout mid = Ui.column(this);
+        mid.setGravity(Gravity.CENTER);
         TextView nm = Ui.label(this, name == null || name.isEmpty() ? host : name, 13.5f, 0xFFFFFFFF, true);
         nm.setSingleLine(true);
+        nm.setGravity(Gravity.CENTER);
         mid.addView(nm);
-        status = Ui.label(this, "连接中…", 11f, 0xFF9DB0C7, false);
+        status = Ui.label(this, "连接中…", 10.5f, 0xFF9DB0C7, false);
+        status.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = Ui.dp(this, 2);
+        slp.topMargin = Ui.dp(this, 1);
         mid.addView(status, slp);
-        top.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        topBar.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView right = Ui.label(this, inputOn ? "可操作" : "只看画面", 11f, 0xFF9DB0C7, false);
-        top.addView(right);
+        TextView right = Ui.label(this, inputOn ? "可操作" : "只看画面", 10.5f, 0xFF9DB0C7, false);
+        topBar.addView(right);
 
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
+        final FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
         tlp.leftMargin = Ui.dp(this, 10);
         tlp.rightMargin = Ui.dp(this, 10);
         tlp.topMargin = Ui.dp(this, 10);
-        root.addView(top, tlp);
+        root.addView(topBar, tlp);
 
-        // 底栏工具：左/右键、滚轮、键盘
-        LinearLayout tools = Ui.row(this);
-        tools.setBackground(Ui.round(0xB3000000, Ui.dp(this, 18), 0, 0));
-        int tp = Ui.dp(this, 10);
-        tools.setPadding(tp, tp, tp, tp);
+        // 底栏工具：左/右键、滚轮、键盘。只看画面时整条不出现，免得留个空胶囊。
+        final FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        blp.leftMargin = Ui.dp(this, 10);
+        blp.rightMargin = Ui.dp(this, 10);
+        blp.bottomMargin = Ui.dp(this, 22);
         if (inputOn) {
+            tools = Ui.row(this);
+            tools.setBackground(Ui.round(0xB3000000, Ui.dp(this, 20), 0, 0));
+            int tp = Ui.dp(this, 8);
+            tools.setPadding(tp, tp, tp, tp);
+            tools.setGravity(Gravity.CENTER);
+
             final TextView lb = pill("左键");
             lb.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     rightBtn = !rightBtn;
+                    gesture = new Gesture(rightBtn, 30);
                     lb.setText(rightBtn ? "右键" : "左键");
+                    lb.setTextColor(rightBtn ? 0xFFFFC46B : 0xFFFFFFFF);
                 }
             });
             tools.addView(lb);
-
             tools.addView(pillBtn("滚轮↑", new Runnable() {
                 public void run() {
                     wheel(-1);
@@ -245,20 +372,15 @@ public class RemoteActivity extends Activity {
                     keyboard();
                 }
             }));
+            root.addView(tools, blp);
         }
-        tools.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        blp.leftMargin = Ui.dp(this, 10);
-        blp.bottomMargin = Ui.dp(this, 18);
-        root.addView(tools, blp);
 
         hint = Ui.label(this, inputOn ? "点一下是左键、拖动是移动" : "只看画面：不发送任何键鼠事件",
                 11f, 0xFF8A98AA, false);
         hint.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
+        final FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        hlp.bottomMargin = Ui.dp(this, 88);
+        hlp.bottomMargin = Ui.dp(this, 92);
         root.addView(hint, hlp);
 
         retry = Ui.label(this, "点这里重试", 14f, 0xFFFFFFFF, true);
@@ -272,12 +394,43 @@ public class RemoteActivity extends Activity {
                 retry.setVisibility(View.GONE);
                 status.setText("连接中…");
                 status.setTextColor(0xFF9DB0C7);
+                lastStatusText = null;
                 restart();
             }
         });
-        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        root.addView(retry, rlp);
+        root.addView(retry, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        // 沉浸式全屏下把内容让开状态栏和手势条：顶栏不压时间，底栏不压手势条
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets ins) {
+                int top = ins.getSystemWindowInsetTop();
+                int bottom = ins.getSystemWindowInsetBottom();
+                FrameLayout.LayoutParams a = (FrameLayout.LayoutParams) topBar.getLayoutParams();
+                int wantTop = Ui.dp(RemoteActivity.this, 10) + top;
+                if (a.topMargin != wantTop) {
+                    a.topMargin = wantTop;
+                    topBar.setLayoutParams(a);
+                }
+                if (tools != null) {
+                    FrameLayout.LayoutParams c = (FrameLayout.LayoutParams) tools.getLayoutParams();
+                    int wantBottom = Ui.dp(RemoteActivity.this, 22) + bottom;
+                    if (c.bottomMargin != wantBottom) {
+                        c.bottomMargin = wantBottom;
+                        tools.setLayoutParams(c);
+                    }
+                }
+                if (hint != null) {
+                    FrameLayout.LayoutParams h = (FrameLayout.LayoutParams) hint.getLayoutParams();
+                    int wantHint = Ui.dp(RemoteActivity.this, 92) + bottom;
+                    if (h.bottomMargin != wantHint) {
+                        h.bottomMargin = wantHint;
+                        hint.setLayoutParams(h);
+                    }
+                }
+                return ins;
+            }
+        });
 
         setContentView(root);
     }
@@ -285,12 +438,12 @@ public class RemoteActivity extends Activity {
     private TextView pill(String s) {
         TextView t = Ui.label(this, s, 12.5f, 0xFFFFFFFF, true);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
+        t.setPadding(Ui.dp(this, 15), Ui.dp(this, 10), Ui.dp(this, 15), Ui.dp(this, 10));
         t.setBackground(Ui.ripple(0x33FFFFFF, Ui.dp(this, 12), Ui.round(0x33FFFFFF, Ui.dp(this, 12), 0, 0)));
         t.setClickable(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = Ui.dp(this, 8);
+        lp.rightMargin = Ui.dp(this, 6);
         t.setLayoutParams(lp);
         return t;
     }
@@ -307,124 +460,24 @@ public class RemoteActivity extends Activity {
 
     // ---------------- 画面流 ----------------
 
-    private void restart() {
-        alive = false;
-        if (screen != null) screen.setImageBitmap(null);
-        bw = 0;
-        bh = 0;
-        alive = true;
-        startStream();
-    }
-
-    private void startStream() {
-        final int width = Math.min(1920, Math.max(960, getResources().getDisplayMetrics().widthPixels));
-        Thread t = new Thread(new Runnable() {
-            public void run() {
-                readStream(width);
-            }
-        }, "rd-stream");
-        t.start();
-    }
-
-    private void readStream(int width) {
-        HttpURLConnection conn = null;
-        try {
-            String u = "http://" + host + ":" + port + "/api/rd/stream" + query()
-                    + "&w=" + width + "&q=72&fps=15";
-            conn = (HttpURLConnection) new URL(u).openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(20000);
-            conn.setRequestProperty("Accept", "multipart/x-mixed-replace");
-            InputStream raw = conn.getInputStream();
-
-            String ct = conn.getContentType();
-            String ctLow = ct == null ? "" : ct.toLowerCase(Locale.US);
-            // 电脑端回的不是画面流（网页 / JSON 错误）：把里面那句人话挑出来显示。
-            // 4.1.2 之前只认 text/*，JSON 错误被当成画面流去解析，最后报「画面流被关掉了」，误导。
-            if (!ctLow.contains("multipart")) {
-                fail(gateText(readAll(raw)));
-                return;
-            }
-            BufferedInputStream in = new BufferedInputStream(raw, 128 * 1024);
-            int seen = 0;
-            long tickAt = System.currentTimeMillis();
-            while (alive) {
-                int len = -1;
-                boolean blank = false;
-                while (alive) {
-                    String line = readLine(in);
-                    if (line == null) throw new java.io.IOException("画面流被电脑端关掉了（点重试）");
-                    String low = line.toLowerCase(Locale.US);
-                    if (low.startsWith("content-length:")) {
-                        try {
-                            len = Integer.parseInt(line.substring(15).trim());
-                        } catch (Exception ignored) {
-                        }
-                    } else if (line.length() == 0) {
-                        blank = true;
-                        if (len > 0) break;
-                    }
-                }
-                if (!blank || len <= 0) continue;
-                byte[] buf = new byte[len];
-                int off = 0;
-                while (off < len && alive) {
-                    int n = in.read(buf, off, len - off);
-                    if (n < 0) throw new java.io.IOException("画面流断开");
-                    off += n;
-                }
-                if (!alive) break;
-                final Bitmap bmp = BitmapFactory.decodeByteArray(buf, 0, len);
-                if (bmp == null) continue;
-                bw = bmp.getWidth();
-                bh = bmp.getHeight();
-                seen++;
-                failCount = 0; // 收到帧就说明链路是通的，重连计数清零
-                final int fps;
-                long now = System.currentTimeMillis();
-                if (now - tickAt >= 1000) {
-                    fps = Math.round(seen * 1000f / (now - tickAt));
-                    seen = 0;
-                    tickAt = now;
-                } else {
-                    fps = -1;
-                }
-                // 上一帧还没画到屏幕上就直接丢掉这帧：手机解码慢的时候，
-                // 排队等 UI 线程只会让画面越拖越旧，最后看起来像卡死。
-                if (!uiPending.compareAndSet(false, true)) {
-                    bmp.recycle();
-                    continue;
-                }
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        try {
-                            if (!alive) {
-                                bmp.recycle();
-                                return;
-                            }
-                            screen.setImageBitmap(bmp);
-                            if (hint != null && hint.getVisibility() == View.VISIBLE && bw > 0) {
-                                hint.postDelayed(new Runnable() {
-                                    public void run() {
-                                        if (hint != null) hint.setVisibility(View.GONE);
-                                    }
-                                }, 3200);
-                            }
-                            if (fps >= 0 && status != null) {
-                                status.setText(fps + " 帧/秒 · " + bw + "×" + bh);
-                                status.setTextColor(0xFF7BE0A0);
-                            }
-                        } finally {
-                            uiPending.set(false);
-                        }
-                    }
-                });
-            }
-        } catch (final Throwable e) {
-            if (alive) fail(humanError(e));
-        } finally {
-            if (conn != null) conn.disconnect();
+    /** 请求宽度按手机实际像素来：竖屏就是屏宽，横屏最多到电脑的 1920，不放不缩正好一像素对一像素。 */
+    private int targetWidth() {
+        int w = 0;
+        if (getWindow() != null && getWindow().getDecorView() != null) {
+            w = getWindow().getDecorView().getWidth();
         }
+        if (w <= 0) w = getResources().getDisplayMetrics().widthPixels;
+        if (w <= 0) w = MAX_W;
+        return Math.min(MAX_W, Math.max(MIN_W, w));
+    }
+
+    private String streamUrl(int width) {
+        return "http://" + host + ":" + port + "/api/rd/stream" + query()
+                + "&w=" + width + "&q=" + QUALITY + "&fps=" + FPS;
+    }
+
+    private String inputUrl() {
+        return "http://" + host + ":" + port + "/api/rd/input" + query();
     }
 
     /** 请求参数：固定要「这台机器自己的画面」，并带上六位访问码，否则电脑端会回输入访问码的网页。 */
@@ -436,13 +489,293 @@ public class RemoteActivity extends Activity {
         return sb.toString();
     }
 
-    /** 电脑端回的是人看的网页时，从里面挑一句能读的话出来。 */
-    private String gateText(String body) {
-        if (body == null) return "电脑端没给画面";
-        if (body.contains("访问码")) return "要访问码：回设备页确认六位访问码，并在电脑端「设置 → 手机访问」里打开";
-        if (body.contains("允许手机访问")) return "电脑端没打开「允许手机访问」，在电脑上打开后重试";
-        String t = body.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
-        return t.length() == 0 ? "电脑端没给画面" : t;
+    private boolean still(int g) {
+        return alive && g == gen.get();
+    }
+
+    private void restart() {
+        screen.setImageBitmap(null);
+        // 重连时要把下面那层空位图放回来：首帧没到之前得能看见提示文字
+        if (screen != null) screen.setVisibility(View.VISIBLE);
+        if (shown != null) {
+            decoder.offer(shown);
+            shown = null;
+        }
+        bw = 0;
+        bh = 0;
+        seen = 0;
+        tickAt = System.currentTimeMillis();
+        runStream();
+    }
+
+    /**
+     * 挑一条画面路并开起来。
+     * 默认先试 H.264 硬解；电脑端明确不给（回 JSON/网页）或者这台手机硬解起不来，
+     * 就永久退回 MJPEG。网络抖动不算「失败」，下次重连还会再试一次硬解。
+     */
+    private void runStream() {
+        if (!alive) alive = true;
+        if (mode == MODE_MJPEG) {
+            startMjpeg();
+            return;
+        }
+        // 硬解必须要一块 Surface；还没建好就先把意图记下，surfaceCreated 会回来接着开
+        if (surface == null) {
+            wantStream = true;
+            // 兜底看门狗：Surface 迟迟建不起来（布局异常、机型怪癖）就直接退回兼容画面。
+            // 宁可画质差一点，也不能让人对着全黑屏一直等。
+            final int g0 = gen.get();
+            Thread wd = new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        Thread.sleep(1500);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            if (still(g0) && surface == null && mode != MODE_MJPEG) {
+                                mode = MODE_MJPEG;
+                                startMjpeg();
+                            }
+                        }
+                    });
+                }
+            }, "rd-surface-watch");
+            wd.setDaemon(true);
+            wd.start();
+            return;
+        }
+        wantStream = false;
+        startH264();
+    }
+
+    private String h264Url(int width) {
+        return "http://" + host + ":" + port + "/api/media/stream" + query()
+                + "&codec=h264&raw=annexb&maxw=" + width
+                + "&fps=" + H264_FPS + "&bitrate=" + H264_BITRATE;
+    }
+
+    /** H.264 硬解这条路。 */
+    private void startH264() {
+        final int g = gen.incrementAndGet();
+        final int want = targetWidth();
+        final String url = h264Url(want);
+        final Surface sf = surface;
+        // MediaFormat 不接受 0 宽高：窗口还没量出来时先给个保守值，第一帧统计到了会自动纠正
+        final int hintH = Math.max(240, screenHeightHint());
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                H264Channel ch = new H264Channel(url, sf, Math.max(16, want), hintH,
+                        new H264Channel.Stop() {
+                            public boolean stopped() {
+                                return !still(g);
+                            }
+                        },
+                        new H264Channel.Stat() {
+                            public void onTick(int w, int h, int fps) {
+                                tickH264(w, h, fps, g);
+                            }
+
+                            public void onIdle() {
+                                idleHint(g);
+                            }
+                        });
+                try {
+                    ch.run();
+                    if (still(g)) fail("画面流结束了（点重试）");
+                } catch (ScreenStream.Gate e) {
+                    // 电脑端回的不是流：没开「允许远程观看」、要访问码、或者那台机器没有 ffmpeg。
+                    // 这几种换什么编码都没用，直接切到兼容画面
+                    if (still(g)) {
+                        mode = MODE_MJPEG;
+                        fail(ScreenStream.pick(e.body));
+                    }
+                } catch (Throwable e) {
+                    if (still(g)) {
+                        String msg = String.valueOf(e.getMessage());
+                        if (msg.indexOf("硬件解码") >= 0) {
+                            // 这台手机的硬解确实不能用，以后别再试了
+                            mode = MODE_MJPEG;
+                            fail(msg);
+                        } else {
+                            // 流断了、超时了：模式不降级，下次重连继续走硬解
+                            fail(humanError(e));
+                        }
+                    }
+                }
+            }
+        }, "rd-h264");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** 兼容画面（MJPEG）。 */
+    private void startMjpeg() {
+        final int g = gen.incrementAndGet();
+        final String url = streamUrl(targetWidth());
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                ScreenStream s = new ScreenStream(url,
+                        new ScreenStream.Stop() {
+                            public boolean stopped() {
+                                return !still(g);
+                            }
+                        },
+                        new ScreenStream.Sink() {
+                            public void onFrame(byte[] buf, int len) {
+                                consume(buf, len, g);
+                            }
+                        });
+                try {
+                    s.run();
+                } catch (ScreenStream.Gate e) {
+                    if (still(g)) fail(ScreenStream.pick(e.body));
+                } catch (final Throwable e) {
+                    if (still(g)) fail(humanError(e));
+                }
+            }
+        }, "rd-stream");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** 硬解每秒回报一次：尺寸、帧率，并顺手把界面切成「硬解」那套。 */
+    private void tickH264(final int w, final int h, final int fps, final int g) {
+        if (!still(g) || w <= 0 || h <= 0) return;
+        bw = w;
+        bh = h;
+        failCount = 0;
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (!still(g)) return;
+                if (stage != null) {
+                    stage.setAspectStable(w / (double) h);
+                    if (stage.getVisibility() != View.VISIBLE) {
+                        stage.setVisibility(View.VISIBLE);
+                    }
+                }
+                // 第一帧真的上屏了，才把下面那层空的位图收掉（省一层绘制，也让触摸只落在 Surface 上）
+                if (screen != null && screen.getVisibility() != View.GONE) {
+                    screen.setVisibility(View.GONE);
+                }
+                if (hint != null) {
+                    // 画面回来了，把「电脑锁屏暂停」那句提示收掉
+                    lockHintOn = false;
+                    if (hint.getVisibility() == View.VISIBLE) {
+                        hint.postDelayed(new Runnable() {
+                            public void run() {
+                                if (hint != null) hint.setVisibility(View.GONE);
+                            }
+                        }, 3200);
+                    }
+                }
+                if (status != null) {
+                    String st = w + "×" + h + " · " + fps + " 帧/秒 · 硬解";
+                    if (!st.equals(lastStatusText)) {
+                        lastStatusText = st;
+                        status.setText(st);
+                        status.setTextColor(0xFF7BE0A0);
+                    }
+                }
+            }
+        });
+    }
+
+    /**
+     * 好一会儿没收到画面数据。最常见的原因是电脑锁屏：Windows 锁屏后系统不再给桌面画面，
+     * 也可能是被控端黑屏、或者画面流正在重启（换一块屏、切换账号都可能触发）。
+     * 这里把原因说清楚，别让人对着黑屏以为软件坏了。
+     */
+    private void idleHint(final int g) {
+        if (!still(g)) return;
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (!still(g) || hint == null) return;
+                lockHintOn = true;
+                hint.setText("电脑锁屏或黑屏了，去电脑上解锁，画面会自动回来");
+                hint.setTextColor(0xFFFFC46B);
+                hint.setVisibility(View.VISIBLE);
+            }
+        });
+    }
+
+    /** 请求的最大宽度按手机实际像素来，别让电脑端按固定 1280 出图再缩回去。 */
+    private int screenHeightHint() {
+        int h = 0;
+        if (getWindow() != null && getWindow().getDecorView() != null) {
+            h = getWindow().getDecorView().getHeight();
+        }
+        if (h <= 0) h = getResources().getDisplayMetrics().heightPixels;
+        return h > 0 ? h : 1080;
+    }
+
+    /** 解一帧并送上屏幕。解不动的帧直接丢，绝不让一条流因为一张图断掉。 */
+    private void consume(byte[] buf, int len, int g) {
+        if (!still(g)) return;
+        final Bitmap bmp = decoder.decode(buf, len);
+        if (bmp == null) return;
+        if (!still(g)) {
+            decoder.offer(bmp);
+            return;
+        }
+        bw = bmp.getWidth();
+        bh = bmp.getHeight();
+        failCount = 0;
+
+        seen++;
+        long now = System.currentTimeMillis();
+        int fps = -1;
+        if (now - tickAt >= 1000) {
+            fps = Math.round(seen * 1000f / (now - tickAt));
+            seen = 0;
+            tickAt = now;
+        }
+
+        // 上一帧还没画到屏幕上就丢掉这帧：排队只会让画面越拖越旧，看起来像卡死
+        if (!uiPending.compareAndSet(false, true)) {
+            decoder.offer(bmp);
+            return;
+        }
+        final int fpsOut = fps;
+        runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    if (!still(g)) {
+                        decoder.offer(bmp);
+                        return;
+                    }
+                    Bitmap old = shown;
+                    screen.setImageBitmap(bmp);
+                    shown = bmp;
+                    if (old != null) decoder.offer(old);
+                    // 从硬解退回兼容画面时，把 Surface 那块收起来、
+                    // 否则它会盖在位图上面，看着像「刷新不动」
+                    if (stage != null && stage.getVisibility() == View.VISIBLE) {
+                        stage.setVisibility(View.GONE);
+                        screen.setVisibility(View.VISIBLE);
+                    }
+
+                    if (hint != null && hint.getVisibility() == View.VISIBLE) {
+                        hint.postDelayed(new Runnable() {
+                            public void run() {
+                                if (hint != null) hint.setVisibility(View.GONE);
+                            }
+                        }, 3200);
+                    }
+                    if (fpsOut >= 0 && status != null) {
+                        String st = bw + "×" + bh + " · " + fpsOut + " 帧/秒";
+                        if (!st.equals(lastStatusText)) {
+                            lastStatusText = st;
+                            status.setText(st);
+                            status.setTextColor(0xFF7BE0A0);
+                        }
+                    }
+                } finally {
+                    uiPending.set(false);
+                }
+            }
+        });
     }
 
     /** 把 Java 的网络异常翻成人话：用户要知道是「没连上」还是「电脑端不让看」。 */
@@ -477,22 +810,24 @@ public class RemoteActivity extends Activity {
                 if (status != null) {
                     status.setText(text.length() > 120 ? text.substring(0, 120) + "…" : text);
                     status.setTextColor(0xFFFF8A8A);
+                    lastStatusText = null;
                 }
                 if (retry != null) retry.setVisibility(View.VISIBLE);
-                // 断流自动重连：抓屏偶发失败、Wi-Fi 抖一下不该让用户手动点。
-                // 连续失败就拉长间隔，避免在电脑端明显有问题时疯狂重试。
-                if (!alive) return;
+                if (!alive || reconnectQueued) return;
+                reconnectQueued = true;
                 failCount++;
                 final int n = failCount;
                 long wait = Math.min(30000L, 2500L * n);
                 retry.postDelayed(new Runnable() {
                     public void run() {
+                        reconnectQueued = false;
                         if (!alive) return;
                         if (retry == null || retry.getVisibility() != View.VISIBLE) return;
                         retry.setVisibility(View.GONE);
                         if (status != null) {
                             status.setText("自动重连（第 " + n + " 次）…");
                             status.setTextColor(0xFF9DB0C7);
+                            lastStatusText = null;
                         }
                         restart();
                     }
@@ -504,12 +839,12 @@ public class RemoteActivity extends Activity {
     /** 底部提示条：说清楚「为什么点了没反应」，几秒后自己退回操作说明。 */
     private void warn(String msg) {
         if (hint == null) return;
-        final String back = "点一下是左键、拖动是移动";
+        final String back = inputOn ? "点一下是左键、拖动是移动" : "只看画面：不发送任何键鼠事件";
         hint.setText(msg.length() > 40 ? msg.substring(0, 40) + "…" : msg);
         hint.setTextColor(0xFFFFC46B);
         hint.postDelayed(new Runnable() {
             public void run() {
-                if (hint == null) return;
+                if (hint == null || lockHintOn) return;
                 hint.setText(back);
                 hint.setTextColor(0xFF9DB0C7);
             }
@@ -538,60 +873,34 @@ public class RemoteActivity extends Activity {
         }
     }
 
-    private String readLine(InputStream in) throws java.io.IOException {
-        StringBuilder sb = new StringBuilder();
-        int c;
-        while ((c = in.read()) >= 0) {
-            if (c == '\n') break;
-            if (c != '\r') sb.append((char) c);
-            if (sb.length() > 512) break;
-        }
-        if (c < 0 && sb.length() == 0) return null;
-        return sb.toString();
-    }
-
     // ---------------- 触摸与键鼠 ----------------
 
     private boolean touch(View v, MotionEvent e) {
         if (!inputOn) return false;
         if (bw <= 0 || bh <= 0) {
-            // 还没收到任何一帧：点了当然没反应，说清楚，别让人以为手机坏了
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) warn("还没收到画面，等电脑端出图后再点");
             return false;
         }
         float vw = v.getWidth();
         float vh = v.getHeight();
-        if (vw <= 0 || vh <= 0) return false;
-        float s = Math.min(vw / bw, vh / bh);
-        float lx = (vw - bw * s) / 2f;
-        float ly = (vh - bh * s) / 2f;
-        float nx = (e.getX() - lx) / (bw * s);
-        float ny = (e.getY() - ly) / (bh * s);
-        nx = nx < 0 ? 0 : (nx > 1 ? 1 : nx);
-        ny = ny < 0 ? 0 : (ny > 1 ? 1 : ny);
-        lastNx = nx;
-        lastNy = ny;
-
         int action = e.getActionMasked();
+        String json;
         if (action == MotionEvent.ACTION_DOWN) {
-            send(String.format(Locale.US, "{\"t\":\"d\",\"x\":%.4f,\"y\":%.4f,\"b\":%d}",
-                    nx, ny, rightBtn ? 3 : 1));
+            json = gesture.down(vw, vh, bw, bh, e.getX(), e.getY());
         } else if (action == MotionEvent.ACTION_MOVE) {
-            long now = System.currentTimeMillis();
-            if (now - lastMoveAt < 40) return true;
-            lastMoveAt = now;
-            send(String.format(Locale.US, "{\"t\":\"m\",\"x\":%.4f,\"y\":%.4f}", nx, ny));
+            json = gesture.move(vw, vh, bw, bh, e.getX(), e.getY());
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            send(String.format(Locale.US, "{\"t\":\"u\",\"x\":%.4f,\"y\":%.4f,\"b\":%d}",
-                    nx, ny, rightBtn ? 3 : 1));
+            json = gesture.up(vw, vh, bw, bh, e.getX(), e.getY());
+        } else {
+            json = null;
         }
+        if (json != null) input.send(json);
         return true;
     }
 
     private void wheel(int d) {
         if (!inputOn) return;
-        send(String.format(Locale.US, "{\"t\":\"w\",\"x\":%.4f,\"y\":%.4f,\"d\":%d}",
-                lastNx, lastNy, d));
+        input.send(gesture.wheel(d));
     }
 
     private void keyboard() {
@@ -614,7 +923,7 @@ public class RemoteActivity extends Activity {
             public void onClick(View v) {
                 String s = e.getText().toString();
                 if (s.length() == 0) return;
-                send("{\"t\":\"txt\",\"s\":" + quote(s) + "}");
+                input.send("{\"t\":\"txt\",\"s\":" + quote(s) + "}");
                 e.setText("");
             }
         });
@@ -624,7 +933,6 @@ public class RemoteActivity extends Activity {
         srp.topMargin = Ui.dp(this, 8);
         box.addView(sendRow, srp);
 
-        // 常用键：受控端没有实体键盘，退格、方向键这些手机上根本发不出来
         addKeyRow(box, new String[]{"Esc", "Tab", "退格", "回车"});
         addKeyRow(box, new String[]{"Ctrl+C", "Ctrl+V", "Ctrl+A", "Ctrl+Z"});
         addKeyRow(box, new String[]{"←", "↑", "↓", "→"});
@@ -648,7 +956,7 @@ public class RemoteActivity extends Activity {
             final String key = vkName(k);
             t.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    send("{\"t\":\"k\",\"k\":" + quote(key) + "}");
+                    input.send("{\"t\":\"k\",\"k\":" + quote(key) + "}");
                 }
             });
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) t.getLayoutParams();
@@ -683,85 +991,64 @@ public class RemoteActivity extends Activity {
         return sb.append('"').toString();
     }
 
-    // ---------------- 事件发送 ----------------
+    /**
+     * 按视频宽高比量自己的容器：只做一件事——把 Surface 裁成不拉伸的大小，居中留黑边。
+     * 视频尺寸是解码器从码流里读出来的，拿到之前 aspect = 0，容器不占位置（也就看不见）。
+     */
+    private static final class FitBox extends FrameLayout {
+        private double aspect = 0;
 
-    private void startSender() {
-        Thread t = new Thread(new Runnable() {
-            public void run() {
-                while (alive) {
-                    String body;
-                    try {
-                        body = outbox.take();
-                    } catch (InterruptedException e) {
-                        return;
-                    }
-                    // 把此刻已经排队的事件一起带走：一次 HTTP 发一串事件，
-                    // 否则每个触摸点一请求，点快了就排队，手感就是「点了半天没反应」。
-                    StringBuilder sb = new StringBuilder(body);
-                    String more;
-                    while (sb.length() < 1800 && (more = outbox.poll()) != null) {
-                        sb.append(',').append(more);
-                    }
-                    post("[" + sb + "]");
-                }
-            }
-        }, "rd-input");
-        t.start();
-    }
-
-    /** 移动事件太密就丢最旧的：宁可少发一帧，也不要把链路堵死。 */
-    private void send(String json) {
-        if (!alive) return;
-        if (!outbox.offer(json)) {
-            outbox.poll();
-            outbox.offer(json);
+        FitBox(Context c) {
+            super(c);
         }
-    }
 
-    private void post(String body) {
-        HttpURLConnection c = null;
-        try {
-            c = (HttpURLConnection) new URL("http://" + host + ":" + port + "/api/rd/input" + query()).openConnection();
-            c.setRequestMethod("POST");
-            c.setDoOutput(true);
-            c.setConnectTimeout(3000);
-            c.setReadTimeout(3000);
-            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            OutputStream os = c.getOutputStream();
-            os.write(body.getBytes("UTF-8"));
-            os.close();
-            int sc = c.getResponseCode();
-            InputStream is = sc >= 400 ? c.getErrorStream() : c.getInputStream();
-            String resp = is == null ? "" : readAll(is);
-            // 电脑端会在 200 里回 {"ok":false,"error":"…"}，别吞掉，否则用户以为手机失灵
-            if (resp.contains("\"ok\":false")) {
-                String msg = between(resp, "\"error\":\"", "\"");
-                if (msg == null || msg.length() == 0) msg = "电脑端没有接受这次操作";
-                if (!msg.equals(lastInputWarn)) {
-                    lastInputWarn = msg;
-                    warn(msg);
-                }
+        void setAspect(double a) {
+            if (a > 0 && Math.abs(a - aspect) > 0.002) {
+                aspect = a;
+                requestLayout();
+            }
+        }
+
+        /**
+         * 只在比例变化超过 3% 时才真的改尺寸。
+         * 每帧都跟着的解码尺寸会有几个像素的抖动，跟着改会让 Surface 反复销毁重建，
+         * 画面就成了「亮一下黑一下」。只有换屏、转屏这种真正的尺寸变化才值得重排。
+         */
+        void setAspectStable(double a) {
+            if (a <= 0) return;
+            if (aspect <= 0 || Math.abs(a - aspect) / a > 0.03) {
+                aspect = a;
+                requestLayout();
+            }
+        }
+
+        double currentAspect() {
+            return aspect;
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int pw = MeasureSpec.getSize(widthSpec);
+            int ph = MeasureSpec.getSize(heightSpec);
+            // 还没拿到视频尺寸时量成 1×1：位置得有、画面不能有。
+            // 不能量成 0（SurfaceView 会拿不到 Surface），也不能量成满屏（会盖住提示）。
+            if (aspect <= 0 || pw <= 0 || ph <= 0) {
+                setMeasuredDimension(1, 1);
+                super.onMeasure(MeasureSpec.makeMeasureSpec(1, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(1, MeasureSpec.EXACTLY));
+                return;
+            }
+            int w, h;
+            if (pw / (double) ph > aspect) {
+                h = ph;
+                w = (int) Math.round(ph * aspect);
             } else {
-                lastInputWarn = null;
+                w = pw;
+                h = (int) Math.round(pw / aspect);
             }
-        } catch (Throwable e) {
-            // 发不出去要吭声：以前这里静默吞掉，用户只觉得「点了没反应」。
-            // 限流一下，网络抖动时不刷屏。
-            long now = System.currentTimeMillis();
-            if (now - lastPostWarnAt > 4000) {
-                lastPostWarnAt = now;
-                warn("操作没送到电脑端：连不上 " + host + ":" + port);
-            }
-        } finally {
-            if (c != null) c.disconnect();
+            super.onMeasure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+            setMeasuredDimension(w, h);
         }
-    }
-
-    private static String between(String s, String a, String b) {
-        int i = s.indexOf(a);
-        if (i < 0) return null;
-        i += a.length();
-        int j = s.indexOf(b, i);
-        return j < 0 ? s.substring(i) : s.substring(i, j);
     }
 }

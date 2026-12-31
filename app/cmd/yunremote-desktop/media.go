@@ -61,6 +61,8 @@ func (a *App) registerMedia(mux *http.ServeMux) {
 			Monitor:  atoi("mon", 1) - 1,
 			Audio:    q.Get("audio") == "1",
 			AudioDev: strings.TrimSpace(q.Get("audio_dev")),
+			// raw=annexb：裸 H.264，给手机原生硬解用（浏览器仍然走 fMP4 + MSE）
+			Raw: strings.TrimSpace(q.Get("raw")),
 		}
 		if req.Monitor < 0 {
 			req.Monitor = 0
@@ -69,15 +71,30 @@ func (a *App) registerMedia(mux *http.ServeMux) {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 
-		var (
-			stream *media.Stream
-			err    error
-		)
 		self, code := a.wantSelf(q.Get("code"))
-		if self {
-			stream, err = media.OpenLocal(ctx, req, a.logf)
-		} else {
-			// 和对端观看同一套权限：账号里没给这台设备观看权，就不给画面
+		flusher, _ := w.(http.Flusher)
+		buf := make([]byte, 64<<10)
+
+		writeHead := func(rep media.Reply) {
+			w.Header().Set("Content-Type", rep.MIME)
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-YR-Codec", rep.Codec)
+			w.Header().Set("X-YR-Encoder", rep.Encoder)
+			w.Header().Set("X-YR-Width", strconv.Itoa(rep.Width))
+			w.Header().Set("X-YR-Height", strconv.Itoa(rep.Height))
+			w.Header().Set("X-YR-FPS", strconv.Itoa(rep.FPS))
+			w.Header().Set("X-YR-HW", map[bool]string{true: "1", false: "0"}[rep.HW])
+			if rep.Raw != "" {
+				w.Header().Set("X-YR-Raw", rep.Raw)
+			}
+			w.WriteHeader(200)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+
+		if !self {
+			// 对端观看：同一套权限，一条流走到底（对端自己有它的重连逻辑）
 			{
 				actx, acancel := context.WithTimeout(r.Context(), 8*time.Second)
 				allow, perms, managed := a.peerAuthz(actx, code, "view")
@@ -92,58 +109,145 @@ func (a *App) registerMedia(mux *http.ServeMux) {
 				writeJSON(w, 200, map[string]any{"ok": false, "error": "通道建立失败：" + terr.Error()})
 				return
 			}
-			stream, err = media.Open(ctx, tun, req)
+			stream, err := media.Open(ctx, tun, req)
 			if err != nil {
 				a.dropTun()
+				writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+				return
 			}
-		}
-		if err != nil {
-			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		defer stream.Close()
-
-		rep := stream.Reply()
-		flusher, _ := w.(http.Flusher)
-		w.Header().Set("Content-Type", rep.MIME)
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-YR-Codec", rep.Codec)
-		w.Header().Set("X-YR-Encoder", rep.Encoder)
-		w.Header().Set("X-YR-Width", strconv.Itoa(rep.Width))
-		w.Header().Set("X-YR-Height", strconv.Itoa(rep.Height))
-		w.Header().Set("X-YR-FPS", strconv.Itoa(rep.FPS))
-		w.Header().Set("X-YR-HW", map[bool]string{true: "1", false: "0"}[rep.HW])
-		w.WriteHeader(200)
-		if flusher != nil {
-			flusher.Flush()
-		}
-		a.logf("远控媒体：画面流已连通（%s/%s %dx%d@%d，%s）",
-			rep.Codec, rep.Encoder, rep.Width, rep.Height, rep.FPS,
-			map[bool]string{true: "硬件编码", false: "软件编码"}[rep.HW])
-
-		buf := make([]byte, 64<<10)
-		var total int64
-		start := time.Now()
-		for {
-			n, rerr := stream.Read(buf)
-			if n > 0 {
-				if _, werr := w.Write(buf[:n]); werr != nil {
+			defer stream.Close()
+			rep := stream.Reply()
+			writeHead(rep)
+			a.logf("远控媒体：画面流已连通（%s/%s %dx%d@%d，%s）",
+				rep.Codec, rep.Encoder, rep.Width, rep.Height, rep.FPS,
+				map[bool]string{true: "硬件编码", false: "软件编码"}[rep.HW])
+			for {
+				n, rerr := stream.Read(buf)
+				if n > 0 {
+					if _, werr := w.Write(buf[:n]); werr != nil {
+						break
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+				}
+				if rerr != nil {
+					if rerr != io.EOF {
+						a.logf("远控媒体：画面流中断 %v", rerr)
+					}
 					break
 				}
-				total += int64(n)
-				if flusher != nil {
-					flusher.Flush()
-				}
 			}
-			if rerr != nil {
-				if rerr != io.EOF {
-					a.logf("远控媒体：画面流中断 %v", rerr)
-				}
-				break
-			}
+			return
 		}
-		if el := time.Since(start).Seconds(); el > 1 {
-			a.logf("远控媒体：画面流结束，%.1f MB / 平均 %.0f kbps", float64(total)/1048576, float64(total)*8/1000/el)
+
+		// 本机直出：锁屏不该把连接断掉。
+		// Windows 锁屏或弹 UAC 时，系统不再给桌面画面，ffmpeg 抓屏会直接退出。
+		// 老做法是跟着关连接，手机端就只看到「画面流断开 + 点这里重试」，人要亲自跑一趟电脑。
+		// 这里改成：连接一直留着，锁屏期间发保活帧，桌面回来就无缝换一个新的 ffmpeg。
+		stopAwake := rd.KeepAwake()
+		defer stopAwake()
+
+		// 保活帧用 AUD（NAL 9）：客户端切 NAL 时会把它当「与画面无关」忽略掉，
+		// 但足以让它的读超时不过期，连接就不会断。
+		keepAlive := func() bool {
+			if _, err := w.Write([]byte{0, 0, 0, 1, 9, 0xF0}); err != nil {
+				return false
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+			return true
+		}
+
+		var (
+			wrote  bool
+			locked int
+			failed int
+		)
+		for {
+			if r.Context().Err() != nil {
+				return
+			}
+			if !rd.UserDesktopAvailable() {
+				if wrote && !keepAlive() {
+					return
+				}
+				locked++
+				if locked == 1 || locked%15 == 0 {
+					a.logf("远控媒体：电脑锁屏中，画面暂停，等解锁（已 %d 秒）", locked*2)
+				}
+				if locked > 900 { // 约 30 分钟：人走了，别把连接和 goroutine 挂着
+					a.logf("远控媒体：锁屏超过 30 分钟，收掉这条画面流")
+					return
+				}
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(2 * time.Second):
+				}
+				continue
+			}
+			stream, err := media.OpenLocal(ctx, req, a.logf)
+			if err != nil {
+				failed++
+				if !wrote {
+					writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				a.logf("远控媒体：重新起流失败（第 %d 次）%v", failed, err)
+				if failed >= 5 {
+					a.logf("远控媒体：连续起流失败，收掉画面流")
+					return
+				}
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(1500 * time.Millisecond):
+				}
+				continue
+			}
+			failed = 0
+			rep := stream.Reply()
+			if !wrote {
+				writeHead(rep)
+				wrote = true
+				a.logf("远控媒体：画面流已连通（%s/%s %dx%d@%d，%s）",
+					rep.Codec, rep.Encoder, rep.Width, rep.Height, rep.FPS,
+					map[bool]string{true: "硬件编码", false: "软件编码"}[rep.HW])
+			} else {
+				locked = 0
+				a.logf("远控媒体：画面已恢复（%s/%s %dx%d@%d）",
+					rep.Codec, rep.Encoder, rep.Width, rep.Height, rep.FPS)
+			}
+			for {
+				n, rerr := stream.Read(buf)
+				if n > 0 {
+					if _, werr := w.Write(buf[:n]); werr != nil {
+						stream.Close()
+						return
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+				}
+				if rerr != nil {
+					if rerr != io.EOF {
+						a.logf("远控媒体：这一段画面流结束 %v", rerr)
+					}
+					break
+				}
+			}
+			stream.Close()
+			if r.Context().Err() != nil {
+				return
+			}
+			// 客户端还连着：多半是锁屏或切换桌面把 ffmpeg 顶掉了，歇一下就重来
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(700 * time.Millisecond):
+			}
 		}
 	})
 
