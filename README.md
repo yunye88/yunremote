@@ -13,12 +13,23 @@
 - **账号数据在自己家里**：账号服务（Go + 纯 Go SQLite）跑在飞牛的 `:8090`，库就是 `/vol3/@appdata/yunremote/data/account.db` 一个文件。注册、登录、改口令、恢复码、授权、会话全在这一套里；密码 argon2id（m=64MiB, t=3, p=4），令牌只存 SHA-256，不依赖任何第三方云
 - **能挂自己的域名**：飞牛上一条命令给它挂反向代理（`tools/fnos-account-proxy.sh`），桌面端把「账号服务地址」填成 `https://你的域名` 就能在外面登录
 - **界面**：Apple HIG 风格、深浅色跟随系统、全中文；品牌标志是一朵大云带一朵小云，和桌面图标同一套几何
-- **安卓端 4.1 全原生**：首页是品牌区 + 账号条 + 连接卡 + 设备列表 + 三格底栏（设备 / 账户 / 设置）；点设备进设备页，先看识别码、访问码、在线状态和操作记录，再点「桌面控制」或「只看画面」。远控画面不再套网页：App 自己连 `/api/rd/stream` 解 MJPEG、自己把触摸换算成归一化坐标发 `/api/rd/input`，整个包里没有 WebView
+- **安卓端 4.1 全原生**：首页是品牌区 + 账号条 + 连接卡 + 设备列表 + 三格底栏（设备 / 账户 / 设置）；点设备进设备页，先看识别码、访问码、在线状态和操作记录，再点「桌面控制」或「只看画面」。远控画面不再套网页：App 自己连 `/api/media/stream` 拉 H.264 裸流、交给 MediaCodec 硬解直接上 Surface（拿不到 Surface 时退回 `/api/rd/stream` 的 MJPEG 兜底），触摸换算成归一化坐标发 `/api/rd/input`，整个包里没有 WebView
 - 不做 iOS / macOS 端
 
 作者：**雲晔** · 仓库：[yunye88/yunremote](https://github.com/yunye88/yunremote) · 许可：AGPL-3.0
 
 标志是一朵云加一朵远处的云：主云用一条三次贝塞尔闭合成「单峰 + 左肩 + 平底圆角」的干净轮廓（不是几个圆拼出来的，所以缩到 16px 也不糊），竖向白→淡蓝体积渐变、左上柔光、底部接触暗部、下面一层深蓝柔影；远端那朵小云按 0.62 倍缩到右上角、60% 白，靠大小和深浅拉开前后关系，缩到小尺寸时它自然淡出，不另外改几何。品牌色用 Apple 系统色（#54B8FF → #0A6BE8 → #0A56C4），底色是超椭圆连续圆角。桌面图标、窗口图标、界面品牌区、手机 App 图标、README 里的横版标志都是同一套几何（`tools/make_icon.py` 一次生成）。
+
+## 5.3.0 变化
+
+画面这条路换了一遍：手机从「收 JPEG 自己画」改成「收 H.264 交给硬件解码」，电脑锁屏也不再断流。
+
+- **手机端硬解上屏**：新增 H.264 通道，直接拉裸流（`/api/media/stream?...&raw=annexb`），交给系统 MediaCodec 解到 Surface，零拷贝上屏；解码器按码流里 SPS 的真实尺寸初始化，转屏、换分辨率不再花屏。同一段画面，H.264 的流量只有 MJPEG 的几分之一。
+- **黑屏不再靠猜**：连续 2.5 秒没有新画面，提示条直接写「电脑锁屏或黑屏了，去电脑上解锁，画面会自动回来」，画面一回来自己撤掉；刚进页面还没拿到 Surface 时，1.5 秒后自动退回 MJPEG，宁可画质差也不给看黑屏。
+- **锁屏不断流**：电脑端改成「一段流走不通就歇 700 毫秒重开」的循环，锁屏期间每 2 秒推一个心跳包，手机端读超时不会触发断线；解锁后自动重新推流，单段最多重试 5 次。有人看画面时按住电源计划不让关屏。
+- **MJPEG 兼容路径提速**：改由 ffmpeg 编码，1080p 单帧 33.7ms → 14.5ms，体积还小 10%（两个坑写在 `rd/mjpegff.go` 头部：ffmpeg 从管道读会慢一帧、必须常驻排空 stdout）。
+- **媒体层**：`/api/media/stream` 支持 `raw=annexb`，硬件编码器（NVENC / QSV / AMF / libx264）分别给质量参数；本机实测 NVENC 1080×606@30、2600kbps，静止画面约 560kbps。
+- 产物：`YunRemote-Setup-5.3.0.exe`、`yunremote-5.3.0.fpk`、`YunRemote-5.3.0-android.apk`。
 
 ## 5.2.1 变化
 
@@ -80,7 +91,7 @@
 
 ### Windows
 
-下载 [`YunRemote-Setup-5.2.1.exe`](https://github.com/yunye88/yunremote/releases/download/v5.2.1/YunRemote-Setup-5.2.1.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，安装与运行界面全中文。安装时会问一次管理员权限——这一次是给「组网内核」注册本机服务（`yunremote-mesh`），装完开关组网就不再需要提权，也不会再弹 UAC。
+下载 [`YunRemote-Setup-5.3.0.exe`](https://github.com/yunye88/yunremote/releases/download/v5.3.0/YunRemote-Setup-5.3.0.exe) 双击安装，装到 `%LOCALAPPDATA%\Programs\YunRemote`，安装与运行界面全中文。安装时会问一次管理员权限——这一次是给「组网内核」注册本机服务（`yunremote-mesh`），装完开关组网就不再需要提权，也不会再弹 UAC。
 
 装完只有一个图标：**雲远程**。双击它 ——
 
@@ -127,7 +138,7 @@ sudo appcenter-cli start yunremote
 
 **① 装 App（推荐）**
 
-下载 [`YunRemote-4.2.1-android.apk`](https://github.com/yunye88/yunremote/releases/download/v4.2.1/YunRemote-4.2.1-android.apk)，传到手机点开安装（第三方自签包，系统会提示「未知来源」，允许一次即可）。支持 Android 5.0 以上，鸿蒙 4.x 也装得上。
+下载 [`YunRemote-5.3.0-android.apk`](https://github.com/yunye88/yunremote/releases/download/v5.3.0/YunRemote-5.3.0-android.apk)，传到手机点开安装（第三方自签包，系统会提示「未知来源」，允许一次即可）。支持 Android 5.0 以上，鸿蒙 4.x 也装得上。
 
 - **四页一条线（4.2.0 重排）**：① 打开是登录页——账号 + 口令，下面小字「注册新用户 / 忘记口令」，最下面是版本号与作者；② 登录后是设备页——只显示这个账号名下挂着的设备，几台、各叫什么，点一台进详情与远控；③ 详情页——识别码大号等宽、访问码默认遮起来、桌面控制 / 只看画面 / 操作记录；④ 设置页——账号、外网通道、缓存清理、外观、关于与「检查更新」
 - **不在家也能连**：设置页「外网通道」点「开启」，系统授权一次 VPN，手机就进了家里的虚拟网。4G、公司网、别人家 Wi-Fi 下，`10.144.144.1:8899` 和连自家 Wi-Fi 时一样用
